@@ -1,6 +1,14 @@
 # Progress
 
-## Phase 1: Foundation + reliable CSV (built; waiting on owner test files)
+## Pending (carried across phases)
+- [ ] **Validate against the owner's real files in `/test-data`.** Both test suites pick them up automatically.
+  Failures come back as a fix round on the data engine (`src/lib`: parsers, profile, table, charts), which stays
+  separate from the UI (`src/components`, `src/app`).
+
+## Phase 2: App design and usability (in progress)
+- Design direction proposed; waiting for owner approval before building.
+
+## Phase 1: Foundation + reliable CSV (approved 2026-12-01, pending real-file validation)
 
 ### Done
 - Prototype moved to `legacy/`; pages that only existed in git history restored to `legacy/history/`.
