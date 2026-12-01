@@ -1,0 +1,3 @@
+# Test files must stay byte-for-byte identical (encodings, BOMs, line endings).
+test-data/** -text
+
