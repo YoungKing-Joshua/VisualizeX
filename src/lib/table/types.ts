@@ -1,0 +1,117 @@
+/**
+ * The normalized table: every file format is parsed into this shape, and
+ * everything downstream (profiling, suggestions, validation, rendering) only
+ * ever sees this shape. A new format = a new parser that produces a RawTable.
+ */
+
+export type ColumnType = 'number' | 'date' | 'category' | 'text' | 'boolean' | 'id';
+
+export const COLUMN_TYPES: ColumnType[] = ['number', 'date', 'category', 'text', 'boolean', 'id'];
+
+export const COLUMN_TYPE_LABELS: Record<ColumnType, string> = {
+	number: 'Number',
+	date: 'Date / time',
+	category: 'Category',
+	text: 'Text',
+	boolean: 'True / false',
+	id: 'ID / code',
+};
+
+/** Day/month order for numeric dates such as 03/04/2023. */
+export type DateOrder = 'dmy' | 'mdy' | 'ymd';
+
+/** How numbers are written: which character is the decimal separator. */
+export type DecimalSeparator = '.' | ',';
+
+/** Output of a format parser, before any type inference. */
+export interface RawTable {
+	/** Header names exactly as they appeared (may be empty or duplicated). */
+	headers: string[];
+	/** Cell strings, row-major. Every row has headers.length cells. */
+	rows: string[][];
+	warnings: TableWarning[];
+	source: SourceInfo;
+}
+
+export interface SourceInfo {
+	fileName: string;
+	format: 'csv';
+	bytes: number;
+	encoding: string;
+	delimiter: string;
+	hasHeader: boolean;
+	/** 1-based line number of the header row in the original file. */
+	headerLine: number;
+	skippedLeadingLines: number;
+}
+
+export interface TableWarning {
+	code: string;
+	message: string;
+}
+
+export interface ColumnProfile {
+	inferredType: ColumnType;
+	/** Share (0-1) of non-missing values that fit the inferred type. */
+	confidence: number;
+	/** Plain-language reason for the inferred type. */
+	reason: string;
+	/** Share (0-1) of non-missing values that would parse as each type. */
+	fit: Record<'number' | 'date' | 'boolean', number>;
+	rows: number;
+	missing: number;
+	distinct: number;
+	/** Distinct count is a lower bound when this is true (capped for memory). */
+	distinctCapped: boolean;
+	samples: string[];
+	numberStyle: { decimal: DecimalSeparator; ambiguous: boolean };
+	dateOrder: { order: DateOrder; ambiguous: boolean };
+	/** Unit symbol seen on numbers, e.g. "%" or "$". */
+	unit?: string;
+	/** Number columns that look like years (e.g. 1990-2030 integers). */
+	yearLike: boolean;
+	/** Epoch timestamps: unit of numeric date values. */
+	epoch?: 'ms' | 's';
+	notes: string[];
+}
+
+export interface ColumnSettings {
+	type: ColumnType;
+	decimal: DecimalSeparator;
+	dateOrder: DateOrder;
+	epoch?: 'ms' | 's';
+}
+
+export interface Column {
+	/** Stable key, unique within the table. */
+	key: string;
+	/** Display name: trimmed, filled if empty, de-duplicated. */
+	name: string;
+	originalName: string;
+	raw: string[];
+	profile: ColumnProfile;
+	settings: ColumnSettings;
+	/** True when the user changed the type or format away from the inferred one. */
+	overridden: boolean;
+	/**
+	 * Parsed values for the effective type.
+	 * number/date/boolean: Float64Array (date = epoch ms UTC, boolean = 1/0), NaN = missing/invalid.
+	 * category/text/id: string or null (missing).
+	 */
+	values: Float64Array | (string | null)[];
+	/** Non-missing raw cells that could not be read as the effective type. */
+	invalid: number;
+	invalidSamples: string[];
+}
+
+export interface Table {
+	name: string;
+	rowCount: number;
+	columns: Column[];
+	warnings: TableWarning[];
+	source: SourceInfo;
+}
+
+export function isNumericValues(values: Column['values']): values is Float64Array {
+	return values instanceof Float64Array;
+}

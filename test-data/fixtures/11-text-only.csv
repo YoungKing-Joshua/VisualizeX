@@ -1,0 +1,11 @@
+ticket,comment
+T-1001,"The upload page froze when I chose a large file and nothing happened for a minute"
+T-1002,"Charts look great but I could not find how to change the axis labels on mobile"
+T-1003,"Please add Excel support because our finance team exports everything as xlsx"
+T-1004,"Dates from our system are day-first and they showed up in the wrong order"
+T-1005,"Export to PNG would make it much easier to paste charts into our reports"
+T-1006,"The pie chart had too many slices to read when I picked the customer column"
+T-1007,"Love the tool, the type detection got our currency column right first time"
+T-1008,"Could not tell which column was being used for the x axis after plotting"
+T-1009,"It would be nice to choose colours for each series instead of defaults"
+T-1010,"Loading a file with a semicolon delimiter worked perfectly, thank you"

@@ -1,0 +1,11 @@
+Quarterly Sales Report
+Generated: 2024-04-02
+
+Quarter,Region,Sales,Target
+Q1,North,1200,1000
+Q1,South,950,1100
+Q2,North,1300,1150
+Q2,South,1010,1100
+Total,,4460,4350
+
+Source: internal finance system
