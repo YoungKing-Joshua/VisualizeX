@@ -1,0 +1,121 @@
+company,region,sector,employees,annual_revenue_ghs_m,founded
+Firm 001,Greater Accra,Cocoa processing,12,1.06,1985
+Firm 002,Ashanti,Bakery,48,3.28,1985
+Firm 003,Northern,Beverages,24,1.48,1977
+Firm 004,Greater Accra,Fish processing,60,9.57,1986
+Firm 005,Ashanti,Grain milling,32,2.36,1999
+Firm 006,Northern,Dairy,115,6.62,2013
+Firm 007,Greater Accra,Cocoa processing,48,7.42,2020
+Firm 008,Ashanti,Bakery,63,5.93,1993
+Firm 009,Northern,Beverages,52,3.36,1975
+Firm 010,Greater Accra,Fish processing,51,5.03,1977
+Firm 011,Ashanti,Grain milling,13,0.59,2019
+Firm 012,Northern,Dairy,86,4.17,1989
+Firm 013,Greater Accra,Cocoa processing,22,2.34,1976
+Firm 014,Ashanti,Bakery,20,1.06,1986
+Firm 015,Northern,Beverages,45,2.17,1998
+Firm 016,Greater Accra,Fish processing,22,3.36,2013
+Firm 017,Ashanti,Grain milling,152,11.47,2003
+Firm 018,Northern,Dairy,47,3.14,2010
+Firm 019,Greater Accra,Cocoa processing,27,4.87,2019
+Firm 020,Ashanti,Bakery,41,6.50,2014
+Firm 021,Northern,Beverages,27,1.86,1986
+Firm 022,Greater Accra,Fish processing,19,1.53,1996
+Firm 023,Ashanti,Grain milling,12,0.68,1998
+Firm 024,Northern,Dairy,30,2.18,2000
+Firm 025,Greater Accra,Cocoa processing,19,1.40,1983
+Firm 026,Ashanti,Bakery,35,2.87,2012
+Firm 027,Northern,Beverages,39,2.20,2022
+Firm 028,Greater Accra,Fish processing,28,3.43,1989
+Firm 029,Ashanti,Grain milling,39,3.38,1975
+Firm 030,Northern,Dairy,22,1.44,1982
+Firm 031,Greater Accra,Cocoa processing,125,8.32,1975
+Firm 032,Ashanti,Bakery,154,21.37,1986
+Firm 033,Northern,Beverages,103,4.24,1990
+Firm 034,Greater Accra,Fish processing,33,2.69,2014
+Firm 035,Ashanti,Grain milling,61,3.22,1981
+Firm 036,Northern,Dairy,136,5.54,1975
+Firm 037,Greater Accra,Cocoa processing,67,10.39,1985
+Firm 038,Ashanti,Bakery,137,10.23,1977
+Firm 039,Northern,Beverages,10,0.79,1983
+Firm 040,Greater Accra,Fish processing,65,9.88,2012
+Firm 041,Ashanti,Grain milling,87,6.47,2002
+Firm 042,Northern,Dairy,15,0.96,1991
+Firm 043,Greater Accra,Cocoa processing,31,3.55,2017
+Firm 044,Ashanti,Bakery,19,1.00,1975
+Firm 045,Northern,Beverages,37,1.55,1994
+Firm 046,Greater Accra,Fish processing,12,0.64,1986
+Firm 047,Ashanti,Grain milling,25,1.14,2013
+Firm 048,Northern,Dairy,17,1.62,1990
+Firm 049,Greater Accra,Cocoa processing,34,3.24,2000
+Firm 050,Ashanti,Bakery,31,2.13,1990
+Firm 051,Northern,Beverages,33,2.06,1981
+Firm 052,Greater Accra,Fish processing,40,4.28,2008
+Firm 053,Ashanti,Grain milling,24,1.85,2019
+Firm 054,Northern,Dairy,16,0.98,1978
+Firm 055,Greater Accra,Cocoa processing,39,3.11,1983
+Firm 056,Ashanti,Bakery,33,3.98,2020
+Firm 057,Northern,Beverages,20,1.14,1995
+Firm 058,Greater Accra,Fish processing,74,7.24,2005
+Firm 059,Ashanti,Grain milling,96,8.01,2003
+Firm 060,Northern,Dairy,48,3.37,2008
+Firm 061,Greater Accra,Cocoa processing,31,3.29,2004
+Firm 062,Ashanti,Bakery,41,4.82,1997
+Firm 063,Northern,Beverages,38,1.48,2001
+Firm 064,Greater Accra,Fish processing,27,2.80,1993
+Firm 065,Ashanti,Grain milling,119,12.61,1984
+Firm 066,Northern,Dairy,19,1.80,1999
+Firm 067,Greater Accra,Cocoa processing,162,24.03,2000
+Firm 068,Ashanti,Bakery,126,10.26,2020
+Firm 069,Northern,Beverages,12,0.80,1995
+Firm 070,Greater Accra,Fish processing,71,10.76,2000
+Firm 071,Ashanti,Grain milling,96,8.25,2017
+Firm 072,Northern,Dairy,99,6.24,2015
+Firm 073,Greater Accra,Cocoa processing,11,2.25,1985
+Firm 074,Ashanti,Bakery,29,1.66,1977
+Firm 075,Northern,Beverages,169,11.64,2022
+Firm 076,Greater Accra,Fish processing,19,3.09,2021
+Firm 077,Ashanti,Grain milling,65,3.12,2010
+Firm 078,Northern,Dairy,213,10.28,1983
+Firm 079,Greater Accra,Cocoa processing,148,15.71,2020
+Firm 080,Ashanti,Bakery,21,1.42,2008
+Firm 081,Northern,Beverages,17,1.50,1979
+Firm 082,Greater Accra,Fish processing,22,3.04,1992
+Firm 083,Ashanti,Grain milling,162,12.14,1980
+Firm 084,Northern,Dairy,41,3.48,1979
+Firm 085,Greater Accra,Cocoa processing,44,7.57,2007
+Firm 086,Ashanti,Bakery,69,3.65,1997
+Firm 087,Northern,Beverages,13,0.94,1983
+Firm 088,Greater Accra,Fish processing,88,4.73,2020
+Firm 089,Ashanti,Grain milling,108,11.24,2019
+Firm 090,Northern,Dairy,136,7.38,2012
+Firm 091,Greater Accra,Cocoa processing,12,1.45,2005
+Firm 092,Ashanti,Bakery,80,11.97,1983
+Firm 093,Northern,Beverages,43,2.15,2020
+Firm 094,Greater Accra,Fish processing,32,3.82,1987
+Firm 095,Ashanti,Grain milling,36,2.68,1982
+Firm 096,Northern,Dairy,49,3.21,1981
+Firm 097,Greater Accra,Cocoa processing,125,16.71,2019
+Firm 098,Ashanti,Bakery,39,3.77,1989
+Firm 099,Northern,Beverages,107,5.27,1996
+Firm 100,Greater Accra,Fish processing,33,2.79,2022
+Firm 101,Ashanti,Grain milling,15,1.88,2011
+Firm 102,Northern,Dairy,46,1.93,1995
+Firm 103,Greater Accra,Cocoa processing,37,4.97,2019
+Firm 104,Ashanti,Bakery,61,5.03,2019
+Firm 105,Northern,Beverages,62,2.91,1981
+Firm 106,Greater Accra,Fish processing,43,5.11,1987
+Firm 107,Ashanti,Grain milling,16,2.60,2011
+Firm 108,Northern,Dairy,21,1.09,1979
+Firm 109,Greater Accra,Cocoa processing,57,7.36,1980
+Firm 110,Ashanti,Bakery,22,2.62,1983
+Firm 111,Northern,Beverages,79,4.63,2013
+Firm 112,Greater Accra,Fish processing,38,1.69,2007
+Firm 113,Ashanti,Grain milling,93,6.90,2020
+Firm 114,Northern,Dairy,46,3.36,1996
+Firm 115,Greater Accra,Cocoa processing,106,7.27,2016
+Firm 116,Ashanti,Bakery,69,7.27,2010
+Firm 117,Northern,Beverages,65,4.63,2007
+Firm 118,Greater Accra,Fish processing,26,7.64,2018
+Firm 119,Ashanti,Grain milling,44,4.79,2018
+Firm 120,Northern,Dairy,87,7.55,2007

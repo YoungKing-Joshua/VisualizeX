@@ -1,8 +1,7 @@
 import type { Metadata, Viewport } from 'next';
-import 'bootstrap/dist/css/bootstrap.min.css';
 import '@fortawesome/fontawesome-free/css/fontawesome.min.css';
 import '@fortawesome/fontawesome-free/css/brands.min.css';
-import '@/styles/site.css';
+import '@/styles/globals.css';
 import { Footer } from '@/components/site/Footer';
 import { Navbar } from '@/components/site/Navbar';
 
@@ -16,9 +15,17 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, them
 export default function RootLayout({ children }: { children: React.ReactNode }) {
 	return (
 		<html lang="en">
-			<body>
+			<body className="flex min-h-screen flex-col">
+				<a
+					href="#main"
+					className="sr-only z-[100] rounded-md bg-brand-dark px-4 py-2 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+				>
+					Skip to content
+				</a>
 				<Navbar />
-				<div className="page-body">{children}</div>
+				<div id="main" className="flex flex-1 flex-col pt-14" tabIndex={-1}>
+					{children}
+				</div>
 				<Footer />
 			</body>
 		</html>

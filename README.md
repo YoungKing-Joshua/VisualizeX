@@ -24,6 +24,7 @@ npm test                              # unit tests (Vitest)
 npm run build && npm run test:e2e     # browser tests (Playwright); first time: npx playwright install chromium
 node scripts/make-fixtures.mjs        # regenerate test-data/fixtures
 node scripts/make-fixtures.mjs --large  # also a 500k-row file for the scale test (git-ignored)
+node scripts/make-samples.mjs         # regenerate the bundled sample datasets in public/samples
 ```
 
 Every file placed anywhere in `test-data/` (except `generated/`) is checked by both suites: it must either chart
@@ -42,9 +43,10 @@ src/lib/profile     value readers + column type inference
 src/lib/table       normalized Table, loading, type overrides
 src/lib/charts      chart specs, suggestions, validation, ECharts options
 src/workers         parsing runs here, off the main thread
-src/components      site shell and visualizer UI
+src/components      site shell, chart renderer (lazy ECharts) and visualizer UI
+src/styles          Tailwind v4 entry + design tokens
 legacy/             the original prototype (reference only)
-docs/               decisions.md, progress.md
+docs/               decisions.md, progress.md, legal-review.md
 ```
 
 Originally an ALX portfolio project by Joshua Dei-Alorse.

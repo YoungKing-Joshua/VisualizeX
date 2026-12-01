@@ -1,0 +1,153 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+/*
+ * VisualizeX design tokens. Brand palette kept from the original site:
+ * #055160 (dark teal), #1da2b2 (teal), #00b4d8 (bright), #031053 (navy).
+ * "teal-strong" is a darker teal for focus rings, borders and text that must meet
+ * 3:1 / 4.5:1 contrast on white (#1da2b2 itself is ~2.9:1, decorative only).
+ */
+@theme {
+	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+	--color-brand-dark: #055160;
+	--color-brand: #1da2b2;
+	--color-brand-bright: #00b4d8;
+	--color-brand-navy: #031053;
+	--color-brand-deep: #105d69;
+	--color-teal-strong: #0b7c89;
+	--color-teal-wash: #e8f6f8;
+
+	--color-canvas: #f4f7f8;
+	--color-surface: #ffffff;
+	--color-line: #dfe6e9;
+	--color-line-strong: #c4d0d5;
+	--color-ink: #1b262c;
+	--color-muted: #56656d;
+
+	--color-warn: #8a5a00;
+	--color-warn-wash: #fff8e6;
+	--color-warn-line: #f2c25b;
+	--color-danger: #b42318;
+	--color-danger-wash: #fdf3f2;
+	--color-danger-line: #f1b9b2;
+	--color-ok: #0f7a3a;
+
+	--radius-panel: 12px;
+	--shadow-panel: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+	--shadow-pop: 0 8px 24px rgb(16 24 40 / 0.14);
+
+	--animate-sheet-in: sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+	--animate-fade-in: fade-in 160ms ease-out;
+}
+
+@keyframes sheet-in {
+	from {
+		transform: translateY(100%);
+	}
+	to {
+		transform: translateY(0);
+	}
+}
+
+@keyframes fade-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@layer base {
+	html {
+		-webkit-text-size-adjust: 100%;
+		scroll-padding-top: 4.5rem;
+	}
+	body {
+		@apply bg-surface font-sans text-ink antialiased;
+		font-feature-settings: 'cv11', 'ss01';
+	}
+	:focus-visible {
+		outline: 3px solid var(--color-teal-strong);
+		outline-offset: 2px;
+		border-radius: 4px;
+	}
+	button:not(:disabled),
+	[role='button']:not([aria-disabled='true']),
+	summary {
+		cursor: pointer;
+	}
+	.tabular {
+		font-variant-numeric: tabular-nums;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			animation-duration: 0.01ms !important;
+			transition-duration: 0.01ms !important;
+			scroll-behavior: auto !important;
+		}
+	}
+}
+
+@layer components {
+	.panel {
+		@apply rounded-[var(--radius-panel)] border border-line bg-surface shadow-[var(--shadow-panel)];
+	}
+	.btn,
+	.btn-primary,
+	.btn-secondary,
+	.btn-ghost {
+		@apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-55;
+	}
+	.btn-primary {
+		@apply bg-brand-dark text-white hover:bg-brand-deep;
+	}
+	.btn-secondary {
+		@apply border border-line-strong bg-surface text-ink hover:border-teal-strong hover:bg-teal-wash;
+	}
+	.btn-ghost {
+		@apply text-brand-dark hover:bg-teal-wash;
+	}
+	.field-label {
+		@apply mb-1 block text-sm font-semibold text-ink;
+	}
+	.field-help {
+		@apply mt-1 text-xs leading-snug text-muted;
+	}
+	.select,
+	.input {
+		@apply block min-h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm text-ink hover:border-teal-strong;
+	}
+	.select {
+		appearance: none;
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2356656d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+		background-repeat: no-repeat;
+		background-position: right 0.6rem center;
+		padding-right: 2rem;
+	}
+	.eyebrow {
+		@apply text-xs font-bold tracking-[0.08em] text-teal-strong uppercase;
+	}
+	.prose-vx {
+		@apply text-[1.0625rem] leading-relaxed text-ink;
+	}
+	.prose-vx h2 {
+		@apply mt-10 mb-3 text-xl font-bold text-brand-dark;
+	}
+	.prose-vx h3 {
+		@apply mt-6 mb-2 text-base font-bold text-ink;
+	}
+	.prose-vx p,
+	.prose-vx ul {
+		@apply mb-4;
+	}
+	.prose-vx ul {
+		@apply list-disc space-y-1 pl-6;
+	}
+	.prose-vx a {
+		@apply font-medium text-teal-strong underline underline-offset-2 hover:text-brand-dark;
+	}
+}

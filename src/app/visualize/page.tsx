@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { Visualizer } from '@/components/visualizer/Visualizer';
-import '@/styles/visualize.css';
 
 export const metadata: Metadata = {
 	title: 'Visualize Data',
@@ -10,12 +10,14 @@ export const metadata: Metadata = {
 export default function VisualizePage() {
 	return (
 		<>
-			<header className="header-section">
-				<h1 className="main-heading">VisualizeX Analysis Hub</h1>
-				<p className="lead">Upload a file, check its columns, and choose a chart.</p>
+			<header className="bg-teal-strong px-4 py-8 text-center sm:py-10">
+				<p className="text-3xl font-bold tracking-tight text-white sm:text-4xl">VisualizeX Analysis Hub</p>
+				<p className="mt-2 text-white/95">From a data file to a clear chart in three steps. Your data never leaves this device.</p>
 			</header>
-			<main className="vx-page">
-				<Visualizer />
+			<main className="flex-1 bg-canvas px-3 py-6 sm:px-5 sm:py-8">
+				<Suspense fallback={null}>
+					<Visualizer />
+				</Suspense>
 			</main>
 		</>
 	);

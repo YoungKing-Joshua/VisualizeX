@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { continueToChart, renderedChart, trackErrors, upload } from './helpers';
 
 const TEST_DATA = join(__dirname, '..', 'test-data');
 
@@ -18,99 +19,127 @@ function testFiles(): string[] {
 	return out.sort();
 }
 
-function trackErrors(page: Page): string[] {
-	const errors: string[] = [];
-	page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-	page.on('console', (m) => {
-		if (m.type() === 'error') errors.push(`console: ${m.text()}`);
-	});
-	return errors;
-}
-
-async function upload(page: Page, file: string) {
-	await page.goto('/visualize/');
-	await page.getByTestId('file-input').setInputFiles(file);
-}
-
-/** Wait for one of the terminal states and return which. */
-async function outcome(page: Page): Promise<'chart' | 'chart-error' | 'load-error' | 'no-suggestions'> {
-	const chart = page.locator('[data-testid="chart"][data-state="rendered"]');
-	const chartError = page.getByTestId('chart-error');
-	const loadError = page.getByTestId('load-error');
-	await expect(chart.or(chartError).or(loadError).first()).toBeVisible({ timeout: 30000 });
-	if (await loadError.isVisible()) return 'load-error';
-	if (await chart.count()) return 'chart';
-	if (await page.getByTestId('no-suggestions').isVisible()) return 'no-suggestions';
-	return 'chart-error';
-}
-
 test.describe('every file in /test-data charts or explains itself', () => {
 	for (const file of testFiles()) {
 		test(relative(TEST_DATA, file), async ({ page }) => {
 			const errors = trackErrors(page);
-			await upload(page, file);
-			const result = await outcome(page);
-			if (result === 'load-error') {
+			const loaded = await upload(page, file);
+			if (loaded === 'load-error') {
 				const box = page.getByTestId('load-error');
 				await expect(box.locator('h2')).not.toBeEmpty();
 				await expect(box).toContainText('What you can do:');
-			} else if (result === 'chart-error' || result === 'no-suggestions') {
-				// A table loaded but the default chart is not drawable: the reason must be on screen.
-				const text = (await page.getByTestId('chart-error').innerText()) + (await page.getByTestId('no-suggestions').innerText().catch(() => ''));
-				expect(text.length).toBeGreaterThan(20);
+				expect(errors).toEqual([]);
+				return;
+			}
+			await expect(page.getByTestId('column-card').first()).toBeVisible();
+			const noSuggestions = await page.getByTestId('no-suggestions').isVisible();
+			const result = await continueToChart(page);
+			if (result === 'chart-error') {
+				expect(noSuggestions, 'a suggested chart failed to draw').toBe(true);
+				expect((await page.getByTestId('chart-error').innerText()).length).toBeGreaterThan(20);
 			} else {
-				// the chart canvas has real pixels
 				await expect(page.locator('[data-testid="chart"] canvas').first()).toBeVisible();
 			}
 			// controls stay on screen after plotting
-			if (result !== 'load-error') await expect(page.getByRole('radiogroup')).toBeVisible();
+			await expect(page.getByRole('radiogroup', { name: 'Chart type' })).toBeVisible();
 			expect(errors).toEqual([]);
 		});
 	}
 });
 
-test('iterate: switch chart types, override a type, change delimiter', async ({ page }) => {
+test('iterate: chart types, column override, file settings, rows', async ({ page }) => {
 	const errors = trackErrors(page);
 	await upload(page, join(TEST_DATA, 'fixtures', '01-clean-sales.csv'));
-	await expect(page.locator('[data-testid="chart"][data-state="rendered"]')).toBeVisible();
+	await continueToChart(page);
 
 	for (const kind of ['Bar', 'Line', 'Scatter', 'Pie', 'Histogram']) {
 		await page.getByRole('radio', { name: kind }).click();
-		await expect(page.locator('[data-testid="chart"][data-state="rendered"]')).toBeVisible();
+		await expect(renderedChart(page)).toBeVisible();
 		await expect(page.getByTestId('chart-error')).toHaveCount(0);
 	}
 
-	// Histogram of "units" -> make "units" a category: the chart explains instead of going blank.
-	await page.getByLabel('Values', { exact: true }).selectOption({ label: 'units (number)' });
+	// Histogram of "units" -> make "units" a category in Review: the chart explains instead of going blank.
+	await page.getByLabel('Values', { exact: true }).selectOption({ label: 'units' });
 	await expect(page.getByRole('heading', { name: 'Distribution of units' })).toBeVisible();
+	await page.getByRole('button', { name: 'Review columns' }).click();
 	await page.getByLabel('Type of units').selectOption('category');
+	await page.getByRole('button', { name: 'Build chart' }).click();
 	await expect(page.getByTestId('chart-error')).toContainText('units');
+	await page.getByTestId('chart-error').getByRole('button', { name: 'Review columns' }).click();
 	await page.getByRole('button', { name: 'Undo change' }).click();
-	await expect(page.locator('[data-testid="chart"][data-state="rendered"]')).toBeVisible();
+	await page.getByRole('button', { name: 'Build chart' }).click();
+	await expect(renderedChart(page)).toBeVisible();
 
-	// Re-read with a wrong delimiter -> single column warning, then fix it.
+	// Custom title
+	await page.getByLabel('Chart title').fill('Units sold');
+	await expect(page.getByRole('heading', { name: 'Units sold' })).toBeVisible();
+
+	// Data table tab
+	await page.getByRole('tab', { name: 'Data table' }).click();
+	await expect(page.getByTestId('chart-data-table')).toContainText('Number of rows');
+
+	// Re-read with a wrong delimiter -> single-column warning; then fix it.
 	await page.getByRole('button', { name: 'File settings' }).click();
 	await page.getByLabel('Values are separated by').selectOption(';');
 	await expect(page.getByTestId('file-warnings')).toContainText('Only one column');
 	await page.getByRole('button', { name: 'File settings' }).click();
 	await page.getByLabel('Values are separated by').selectOption(',');
-	await expect(page.locator('[data-testid="chart"][data-state="rendered"]')).toBeVisible();
+	await expect(page.getByTestId('column-card')).toHaveCount(5);
 
-	// Data preview tab
-	await page.getByRole('tab', { name: 'Data preview' }).click();
+	// Rows preview
+	await page.keyboard.press('Escape');
+	await page.getByRole('tab', { name: 'Rows' }).click();
 	await expect(page.getByTestId('data-preview')).toContainText('2024-01-01');
 	expect(errors).toEqual([]);
 });
 
-test('large file loads without freezing the page', async ({ page }) => {
+test('export PNG, SVG and CSV', async ({ page }) => {
+	await upload(page, join(TEST_DATA, 'fixtures', '02-messy-numbers.csv'));
+	await continueToChart(page);
+	const title = (await page.locator('#chart-title').innerText()).trim();
+
+	for (const [item, ext] of [
+		['SVG vector', 'svg'],
+		['PNG image', 'png'],
+		['Chart data (CSV)', 'csv'],
+	] as const) {
+		await page.getByTestId('export-trigger').click();
+		const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: new RegExp(item.replace(/[()]/g, '\\$&')) }).click()]);
+		expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${ext}$`));
+		const path = await download.path();
+		const buf = readFileSync(path!);
+		if (ext === 'svg') {
+			const svg = buf.toString('utf8');
+			expect(svg).toContain('<svg');
+			expect(svg).toContain(title);
+		}
+		if (ext === 'png') {
+			expect(buf.subarray(1, 4).toString()).toBe('PNG');
+			expect(buf.length).toBeGreaterThan(10000);
+		}
+		if (ext === 'csv') expect(buf.toString('utf8')).toContain('Cape Coast');
+	}
+});
+
+test('samples open from the upload screen and from a link', async ({ page }) => {
+	const errors = trackErrors(page);
+	await page.goto('/visualize/');
+	await page.getByRole('button', { name: /Staff Record Attendance/ }).click();
+	await expect(page.getByTestId('file-name')).toHaveText('staff-attendance.csv');
+	await continueToChart(page);
+	await page.goto('/visualize/?sample=food-industries');
+	await expect(page.getByTestId('file-name')).toHaveText('food-industries.csv');
+	expect(errors).toEqual([]);
+});
+
+test('large file loads without freezing the page; previews use sampled rows', async ({ page }) => {
 	const file = join(TEST_DATA, 'generated', 'large-500k.csv');
 	test.skip(!existsSync(file), 'run "node scripts/make-fixtures.mjs --large" first');
 	test.setTimeout(180000);
 	await page.goto('/visualize/');
 	await page.getByTestId('file-input').setInputFiles(file);
 	await expect(page.getByTestId('loading')).toBeVisible();
-	// The main thread stays responsive while the worker parses: a timer keeps ticking.
-	const gaps = await page.evaluate(
+	const worstGap = await page.evaluate(
 		() =>
 			new Promise<number>((resolve) => {
 				let last = performance.now();
@@ -126,7 +155,8 @@ test('large file loads without freezing the page', async ({ page }) => {
 				}, 3000);
 			}),
 	);
-	expect(gaps).toBeLessThan(500);
-	await expect(page.locator('[data-testid="chart"][data-state="rendered"]')).toBeVisible({ timeout: 150000 });
-	await expect(page.getByTestId('file-name')).toContainText('large-500k.csv');
+	expect(worstGap).toBeLessThan(500);
+	await expect(page.getByTestId('continue-to-chart')).toBeVisible({ timeout: 150000 });
+	await expect(page.getByText(/Previews use 2,000 sampled rows/)).toBeVisible();
+	await continueToChart(page);
 });

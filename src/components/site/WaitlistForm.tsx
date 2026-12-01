@@ -14,17 +14,19 @@ export function WaitlistForm({ endpoint = site.waitlistEndpoint }: { endpoint?: 
 
 	if (status.kind === 'done') {
 		return (
-			<div className="form-body" role="status" data-testid="waitlist-done">
-				<h4 className="intro-text">Thank you, you&apos;re on the list.</h4>
-				<p>We&apos;ll email you when accounts open.</p>
+			<div className="px-6 py-10 text-center" role="status" data-testid="waitlist-done">
+				<h2 className="text-xl font-bold text-brand-dark">Thank you, you&apos;re on the list.</h2>
+				<p className="mt-2 text-muted">We&apos;ll email you when accounts open.</p>
+				<Link href="/visualize/" className="btn-primary mt-6">
+					Try the visualizer now
+				</Link>
 			</div>
 		);
 	}
 
 	return (
 		<form
-			className="form-body"
-			noValidate={false}
+			className="px-6 py-6 sm:px-8"
 			onSubmit={async (e) => {
 				e.preventDefault();
 				if (!open) return;
@@ -53,67 +55,71 @@ export function WaitlistForm({ endpoint = site.waitlistEndpoint }: { endpoint?: 
 			}}
 		>
 			{!open && (
-				<div className="alert alert-warning text-start" role="note" data-testid="waitlist-closed">
-					<strong>The waitlist isn&apos;t open yet.</strong> Sign-ups are not being collected at the moment, so this form is switched off. You can
-					already use the <Link href="/visualize/">visualizer</Link> without an account.
+				<div className="mb-6 rounded-lg border border-warn-line bg-warn-wash px-4 py-3 text-sm" role="note" data-testid="waitlist-closed">
+					<strong>The waitlist isn&apos;t open yet.</strong> Sign-ups are not being collected at the moment, so this form is switched off. You can already use
+					the{' '}
+					<Link href="/visualize/" className="font-semibold text-teal-strong underline underline-offset-2">
+						visualizer
+					</Link>{' '}
+					without an account.
 				</div>
 			)}
 
-			<fieldset disabled={!open || status.kind === 'sending'}>
-				<h4 className="intro-text">
-					<span style={{ textDecoration: 'underline' }}>Let&apos;s start with the basic information</span>
-				</h4>
-				<div className="form-group-container text-start">
-					<div className="mb-3">
-						<label className="label-text form-label" htmlFor="firstName">
-							First Name <small>(required)</small>
+			<fieldset disabled={!open || status.kind === 'sending'} className="grid gap-5 disabled:opacity-70">
+				<legend className="mb-1 text-lg font-bold text-[#015958]">Let&apos;s start with the basic information</legend>
+				<div className="grid gap-4 sm:grid-cols-2">
+					<div>
+						<label className="field-label text-brand-navy" htmlFor="firstName">
+							First name <span className="font-normal text-muted">(required)</span>
 						</label>
-						<input name="firstName" id="firstName" type="text" className="form-control" placeholder="Enter your first name" autoComplete="given-name" required />
+						<input name="firstName" id="firstName" type="text" className="input" autoComplete="given-name" required />
 					</div>
-					<div className="mb-3">
-						<label className="label-text form-label" htmlFor="lastName">
-							Last Name
+					<div>
+						<label className="field-label text-brand-navy" htmlFor="lastName">
+							Last name
 						</label>
-						<input name="lastName" id="lastName" type="text" className="form-control" placeholder="Enter your family name" autoComplete="family-name" />
+						<input name="lastName" id="lastName" type="text" className="input" autoComplete="family-name" />
 					</div>
-					<div className="mb-3">
-						<label className="label-text form-label" htmlFor="email">
-							Email <small>(required)</small>
-						</label>
-						<input name="email" id="email" type="email" className="form-control" placeholder="Enter your email" autoComplete="email" required />
-					</div>
+				</div>
+				<div>
+					<label className="field-label text-brand-navy" htmlFor="email">
+						Email <span className="font-normal text-muted">(required)</span>
+					</label>
+					<input name="email" id="email" type="email" className="input" autoComplete="email" required />
 				</div>
 
 				<fieldset>
-					<legend className="intro-text h4">
-						What is your career field? <small>(tick any that apply)</small>
+					<legend className="field-label text-brand-navy">
+						What is your career field? <span className="font-normal text-muted">(tick any that apply)</span>
 					</legend>
-					<div className="d-flex flex-wrap justify-content-center gap-4 my-3">
+					<div className="mt-1 flex flex-wrap gap-2">
 						{FIELDS.map((f) => (
-							<div className="form-check choice" key={f}>
-								<input className="form-check-input visx-checkbox" type="checkbox" name="careerField" value={f} id={`career-${f}`} />
-								<label className="form-check-label" htmlFor={`career-${f}`}>
-									{f}
-								</label>
-							</div>
+							<label key={f} className="flex items-center gap-2 rounded-full border border-line-strong px-3 py-1.5 text-sm has-[:checked]:border-teal-strong has-[:checked]:bg-teal-wash">
+								<input type="checkbox" name="careerField" value={f} className="size-4 accent-[#055160]" />
+								{f}
+							</label>
 						))}
 					</div>
 				</fieldset>
 
 				{status.kind === 'error' && (
-					<div className="alert alert-danger text-start" role="alert">
+					<div className="rounded-lg border border-danger-line bg-danger-wash px-4 py-3 text-sm text-danger" role="alert">
 						{status.message}
 					</div>
 				)}
 
-				<div className="form-group-btn">
-					<button type="submit" className="btn submit-btn">
+				<div>
+					<button type="submit" className="btn-primary min-h-12 w-full text-base sm:w-auto sm:px-8">
 						{status.kind === 'sending' ? 'Sending…' : 'Join the waitlist'}
 					</button>
+					<p className="mt-3 text-xs text-muted">
+						We only use your details to tell you when VisualizeX accounts open. See our{' '}
+						<Link href="/privacy/" className="font-semibold text-teal-strong underline underline-offset-2">
+							privacy policy
+						</Link>
+						.
+					</p>
 				</div>
-				<p className="small text-muted mt-2">
-					We only use your details to tell you when VisualizeX accounts open. See our <Link href="/privacy/">privacy policy</Link>.
-				</p>
 			</fieldset>
 		</form>
 	);

@@ -60,10 +60,33 @@ strings plus 8 bytes per numeric cell, and the whole table is structured-cloned 
 (as requested): candidates are keeping raw strings in the worker only, transferring typed arrays instead of cloning,
 and DuckDB-WASM for very large files.
 
-## 2026-12-01 · Styling: Bootstrap 5 + ported legacy CSS (for now)
+## 2026-12-01 · Styling: Bootstrap 5 + ported legacy CSS (Phase 1; replaced in Phase 2)
 
-Keeps the homepage port faithful with minimal change. The owner uses Tailwind elsewhere; **Phase 2 may switch**.
-Visualizer styles are isolated in `src/styles/visualize.css`, so a switch doesn't touch the data layer.
+Kept the homepage port faithful with minimal change in Phase 1.
+
+## 2026-12-01 · Phase 2 styling: Tailwind v4 + Radix UI (approved by owner)
+
+- **Tailwind v4.** Tokens live in `src/styles/globals.css` (`@theme`): the legacy palette plus `teal-strong`
+  (`#0b7c89`) for text, borders and focus rings that must meet contrast (`#1da2b2` on white is about 2.9:1, so it is
+  decorative only). It matches the owner's other projects, and the visualizer needed custom components that
+  Bootstrap fought.
+- **Radix UI** (`radix-ui` package) for components that need correct keyboard and screen-reader behaviour: popover
+  (file settings), dropdown menu (export), tabs, dialog (mobile bottom sheet). Native `<select>` stays for pickers
+  because it works best on phones.
+- **Inter** via `@fontsource-variable/inter`: self-hosted, with no request to Google at runtime. This matters for the
+  privacy statement.
+
+## 2026-12-01 · Previews and lazy loading
+
+- Suggestion thumbnails are drawn from at most 2,000 evenly spaced rows (`sampleTable`), so the Review step stays
+  fast on large files. The UI says so whenever sampling applies.
+- ECharts and the data engine load through `import()`: the homepage downloads them only when a sample chart scrolls
+  into view, and the visualizer only when the first chart is shown.
+
+## 2026-12-01 · Export
+
+PNG is drawn off-screen at 1200×720 and 2x pixel ratio. SVG uses ECharts' SSR SVG renderer (no DOM). Both add the
+chart title and drop interactive-only parts. "Chart data (CSV)" exports the same rows as the Data table tab.
 
 ## 2026-12-01 · Waitlist: endpoint from an environment variable
 

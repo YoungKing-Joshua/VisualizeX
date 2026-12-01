@@ -27,6 +27,18 @@ const axisCommon = {
 	splitLine: { lineStyle: { color: GRID } },
 };
 
+/** Y-axis name sits above the axis, left-aligned so long names are not clipped at the chart edge. */
+const yNameStyle = {
+	nameLocation: 'end',
+	nameGap: 14,
+	nameTextStyle: { ...axisCommon.nameTextStyle, align: 'left' },
+};
+
+/** Space under the plot: x-axis name (36px), then the slider (28px) and legend (30px) when present. */
+const X_NAME_SPACE = 36;
+const LEGEND_SPACE = 30;
+const ZOOM_SPACE = 28;
+
 const tooltipBase = {
 	backgroundColor: SURFACE,
 	borderColor: GRID,
@@ -60,7 +72,8 @@ export function buildOption(data: ChartData): Option {
 		const total = data.slices.reduce((a, s) => a + s.value, 0);
 		return {
 			...base,
-			legend: { type: 'scroll', bottom: 0, textStyle: { color: TEXT } },
+			// plain legend wraps onto extra lines instead of paging (max 10 slices)
+			legend: { type: 'plain', bottom: 0, textStyle: { color: TEXT } },
 			tooltip: {
 				...tooltipBase,
 				trigger: 'item',
@@ -70,10 +83,12 @@ export function buildOption(data: ChartData): Option {
 			series: [
 				{
 					type: 'pie',
-					radius: ['38%', '68%'],
-					center: ['50%', '46%'],
+					radius: ['34%', '60%'],
+					center: ['50%', '45%'],
+					avoidLabelOverlap: true,
+					labelLayout: { hideOverlap: true },
 					itemStyle: { borderColor: SURFACE, borderWidth: 2, borderRadius: 4 },
-					label: { color: TEXT, formatter: '{b}\n{d}%' },
+					label: { color: TEXT, formatter: '{b}\n{d}%', overflow: 'none', fontSize: 12 },
 					labelLine: { lineStyle: { color: AXIS } },
 					data: data.slices,
 				},
@@ -85,7 +100,7 @@ export function buildOption(data: ChartData): Option {
 		const labels = data.bins.map((b) => `${formatCompact(b.x0, data.unit)} – ${formatCompact(b.x1, data.unit)}`);
 		return {
 			...base,
-			grid: { left: 16, right: 24, top: 40, bottom: 16, containLabel: true },
+			grid: { left: 16, right: 24, top: 40, bottom: X_NAME_SPACE, containLabel: true },
 			tooltip: {
 				...tooltipBase,
 				trigger: 'item',
@@ -95,7 +110,7 @@ export function buildOption(data: ChartData): Option {
 				},
 			},
 			xAxis: { ...axisCommon, type: 'category', data: labels, name: data.xLabel, nameLocation: 'middle', nameGap: 32, splitLine: { show: false } },
-			yAxis: { ...axisCommon, type: 'value', name: 'Number of rows', axisLabel: { ...axisCommon.axisLabel, formatter: (v: number) => formatCompact(v) } },
+			yAxis: { ...axisCommon, ...yNameStyle, type: 'value', name: 'Number of rows', axisLabel: { ...axisCommon.axisLabel, formatter: (v: number) => formatCompact(v) } },
 			series: [
 				{
 					type: 'bar',
@@ -144,6 +159,7 @@ export function buildOption(data: ChartData): Option {
 
 	const yAxis: Option = {
 		...axisCommon,
+		...yNameStyle,
 		type: 'value',
 		name: data.yLabel,
 		scale: data.chart === 'scatter',
@@ -211,12 +227,12 @@ export function buildOption(data: ChartData): Option {
 
 	const dataZoom =
 		!isBar && data.pointCount > 300
-			? [{ type: 'inside', xAxisIndex: 0 }, { type: 'slider', xAxisIndex: 0, height: 18, bottom: multi ? 36 : 8 }]
+			? [{ type: 'inside', xAxisIndex: 0 }, { type: 'slider', xAxisIndex: 0, height: 18, bottom: (multi ? LEGEND_SPACE : 0) + 4 }]
 			: undefined;
 
 	return {
 		...base,
-		grid: { left: 16, right: 24, top: 40, bottom: (multi ? 40 : 12) + (dataZoom ? 30 : 0), containLabel: true },
+		grid: { left: 16, right: 24, top: 40, bottom: X_NAME_SPACE + (multi ? LEGEND_SPACE : 0) + (dataZoom ? ZOOM_SPACE : 0), containLabel: true },
 		legend: multi ? { type: 'scroll', bottom: 0, textStyle: { color: TEXT } } : undefined,
 		tooltip,
 		xAxis,
