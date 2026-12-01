@@ -1,0 +1,393 @@
+/* Visualizer workspace. Phase 1: functional and clear; Phase 2 redesigns it. */
+
+.vx-page {
+	background: #f4f7f8;
+	padding: 1.5rem 1rem 3rem;
+}
+
+.vx-stage {
+	max-width: 760px;
+	margin: 0 auto;
+	display: grid;
+	gap: 1rem;
+}
+
+.vx-workspace {
+	max-width: 1400px;
+	margin: 0 auto;
+	display: grid;
+	gap: 1rem;
+}
+
+/* grid children may shrink below their content width, so wide tables scroll inside their panel */
+.vx-workspace > *,
+.vx-main > *,
+.vx-stage > * {
+	min-width: 0;
+}
+
+.vx-panel {
+	background: #fff;
+	border: 1px solid #dfe6e9;
+	border-radius: 10px;
+	padding: 1rem 1.25rem;
+}
+
+.vx-panel-title {
+	font-size: 0.8rem;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	color: var(--vx-dark);
+	font-weight: 700;
+	margin-bottom: 0.75rem;
+}
+
+.vx-label {
+	display: block;
+	font-weight: 600;
+	font-size: 0.9rem;
+	margin-bottom: 0.3rem;
+	color: #1f2a30;
+}
+
+.vx-help {
+	font-size: 0.82rem;
+	color: #5b6b73;
+	margin: 0.25rem 0 0;
+}
+
+.vx-help-warn {
+	color: #8a5a00;
+}
+
+/* ---------------- upload ---------------- */
+.vx-dropzone {
+	border: 2px dashed #9fc7cd;
+	border-radius: 12px;
+	background: #fff;
+	padding: 3rem 1.5rem;
+	text-align: center;
+	color: var(--vx-dark);
+	transition: background 0.15s, border-color 0.15s;
+}
+
+.vx-dropzone.is-dragging {
+	background: #e8f6f8;
+	border-color: var(--vx-teal);
+}
+
+.vx-privacy-note {
+	margin: 1rem 0 0;
+	font-size: 0.85rem;
+	color: #5b6b73;
+}
+
+.vx-loading,
+.vx-load-error {
+	text-align: left;
+}
+
+.vx-load-error {
+	border-left: 4px solid #c43d3d;
+}
+
+.vx-fix {
+	color: #1f2a30;
+}
+
+/* ---------------- file bar ---------------- */
+.vx-filebar-main {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+	justify-content: space-between;
+	align-items: center;
+}
+
+.vx-file-name {
+	font-weight: 700;
+	font-size: 1.1rem;
+	color: var(--vx-dark);
+	word-break: break-all;
+}
+
+.vx-file-meta {
+	font-size: 0.85rem;
+	color: #5b6b73;
+}
+
+.vx-filebar-actions {
+	display: flex;
+	gap: 0.5rem;
+	flex-wrap: wrap;
+}
+
+.vx-file-settings {
+	display: flex;
+	gap: 1.5rem;
+	flex-wrap: wrap;
+	margin-top: 1rem;
+	padding-top: 1rem;
+	border-top: 1px solid #eef2f3;
+}
+
+.vx-file-settings > div:first-child {
+	min-width: 200px;
+}
+
+.vx-file-warnings {
+	margin-top: 0.75rem;
+	font-size: 0.88rem;
+}
+
+.vx-file-warnings summary {
+	color: #8a5a00;
+	cursor: pointer;
+}
+
+.vx-file-warnings ul {
+	margin: 0.5rem 0 0;
+	padding-left: 1.25rem;
+}
+
+.vx-no-suggestions {
+	border-left: 4px solid #f2a600;
+}
+
+/* ---------------- layout ---------------- */
+.vx-main {
+	display: grid;
+	grid-template-columns: minmax(260px, 330px) 1fr;
+	gap: 1rem;
+	align-items: start;
+}
+
+@media (max-width: 991px) {
+	.vx-main {
+		grid-template-columns: 1fr;
+	}
+	/* on small screens show the chart before the controls */
+	.vx-content {
+		order: -1;
+	}
+}
+
+.vx-controls {
+	display: grid;
+	gap: 1rem;
+}
+
+/* ---------------- suggestions & chart kinds ---------------- */
+.vx-suggestions {
+	display: grid;
+	gap: 0.5rem;
+}
+
+.vx-suggestion {
+	display: grid;
+	text-align: left;
+	border: 1px solid #dfe6e9;
+	background: #fff;
+	border-radius: 8px;
+	padding: 0.5rem 0.75rem;
+	cursor: pointer;
+}
+
+.vx-suggestion:hover {
+	border-color: var(--vx-teal);
+}
+
+.vx-suggestion.is-active {
+	border-color: var(--vx-teal);
+	background: #eaf7f9;
+	box-shadow: inset 3px 0 0 var(--vx-teal);
+}
+
+.vx-suggestion-kind {
+	font-size: 0.72rem;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: #0b6f7b;
+	font-weight: 700;
+}
+
+.vx-suggestion-title {
+	font-weight: 600;
+	font-size: 0.92rem;
+}
+
+.vx-suggestion-why {
+	font-size: 0.8rem;
+	color: #5b6b73;
+}
+
+.vx-kinds {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35rem;
+}
+
+.vx-kind {
+	border: 1px solid #c9d4d8;
+	background: #fff;
+	border-radius: 999px;
+	padding: 0.3rem 0.8rem;
+	font-size: 0.88rem;
+	cursor: pointer;
+}
+
+.vx-kind.is-active {
+	background: var(--vx-dark);
+	border-color: var(--vx-dark);
+	color: #fff;
+}
+
+.vx-checklist {
+	max-height: 200px;
+	overflow: auto;
+	border: 1px solid #dfe6e9;
+	border-radius: 6px;
+	padding: 0.4rem 0.6rem;
+}
+
+/* ---------------- chart ---------------- */
+.vx-chart-panel {
+	min-height: 520px;
+	display: flex;
+	flex-direction: column;
+}
+
+.vx-chart-title {
+	font-size: 1.2rem;
+	color: #1f2a30;
+	margin-bottom: 0.5rem;
+}
+
+.vx-chart {
+	width: 100%;
+	height: 460px;
+	flex: 1 0 auto;
+}
+
+.vx-chart.is-hidden {
+	height: 0;
+	min-height: 0;
+	flex: 0 0 0;
+	overflow: hidden;
+}
+
+@media (max-width: 576px) {
+	.vx-chart {
+		height: 360px;
+	}
+	.vx-chart-panel {
+		min-height: 0;
+	}
+}
+
+.vx-chart-error {
+	border: 1px solid #f0c4c4;
+	background: #fdf3f3;
+	border-radius: 8px;
+	padding: 1rem 1.25rem;
+	margin: 0.5rem 0;
+}
+
+.vx-chart-error ul {
+	margin: 0;
+	padding-left: 1.1rem;
+}
+
+.vx-chart-error li + li {
+	margin-top: 0.5rem;
+}
+
+.vx-issues {
+	list-style: none;
+	padding: 0;
+	margin: 0 0 0.5rem;
+	font-size: 0.88rem;
+}
+
+.vx-issues-warn li {
+	border-left: 3px solid #f2a600;
+	background: #fff8e6;
+	padding: 0.4rem 0.7rem;
+	border-radius: 4px;
+	margin-bottom: 0.35rem;
+}
+
+.vx-notes {
+	font-size: 0.82rem;
+	color: #5b6b73;
+	margin: 0.5rem 0 0;
+	padding-left: 1.1rem;
+}
+
+/* ---------------- columns & data ---------------- */
+.vx-tabs {
+	display: flex;
+	gap: 0.25rem;
+	border-bottom: 1px solid #dfe6e9;
+	margin-bottom: 1rem;
+}
+
+.vx-tabs button {
+	border: none;
+	background: none;
+	padding: 0.5rem 0.9rem;
+	border-bottom: 3px solid transparent;
+	font-weight: 600;
+	color: #5b6b73;
+}
+
+.vx-tabs button.is-active {
+	color: var(--vx-dark);
+	border-bottom-color: var(--vx-teal);
+}
+
+.vx-columns-table th[scope='row'] {
+	font-weight: 600;
+}
+
+.vx-type-cell {
+	min-width: 190px;
+}
+
+.vx-why {
+	font-size: 0.85rem;
+	min-width: 220px;
+}
+
+.vx-problem {
+	color: #8a5a00;
+}
+
+.vx-samples {
+	font-size: 0.82rem;
+	color: #5b6b73;
+	max-width: 260px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.vx-preview {
+	max-height: 420px;
+	overflow: auto;
+	font-size: 0.85rem;
+}
+
+.vx-preview th {
+	position: sticky;
+	top: 0;
+	background: #fff;
+	white-space: nowrap;
+}
+
+.vx-preview td {
+	white-space: nowrap;
+	max-width: 280px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}

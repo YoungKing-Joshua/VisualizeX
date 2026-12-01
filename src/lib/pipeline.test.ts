@@ -35,16 +35,12 @@ describe('every file in test-data', () => {
 				expect(table.columns.every((c) => c.settings.type === 'text' || c.settings.type === 'id')).toBe(true);
 				return;
 			}
+			// every suggestion we offer must actually draw
 			for (const s of suggestions) {
 				const r = prepareChart(table, s.spec);
-				if (!r.ok) {
-					expect(r.errors[0].message.length).toBeGreaterThan(10);
-					continue;
-				}
-				expect(() => JSON.stringify(buildOption(r.data))).not.toThrow();
+				expect(r.ok, `${s.title}: ${r.ok ? '' : r.errors.map((e) => e.message).join(' ')}`).toBe(true);
+				if (r.ok) expect(() => JSON.stringify(buildOption(r.data))).not.toThrow();
 			}
-			// the top suggestion must actually render
-			expect(prepareChart(table, suggestions[0].spec).ok).toBe(true);
 		});
 	}
 });

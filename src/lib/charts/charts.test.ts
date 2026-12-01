@@ -156,6 +156,13 @@ describe('suggestions', () => {
 		expect(s[0].spec.kind).toBe('line');
 		expect(s.map((x) => x.spec.kind)).toEqual(expect.arrayContaining(['bar', 'scatter', 'pie', 'histogram']));
 	});
+	it('prefers columns in file order and never suggests a pie of negative values', () => {
+		const t = loadFixture('02-messy-numbers.csv');
+		const s = suggestCharts(t);
+		const bar = s.find((x) => x.spec.kind === 'bar')!;
+		expect(bar.spec.y).toEqual([key(t, 'Revenue')]);
+		for (const x of s) expect(prepareChart(t, x.spec).ok).toBe(true);
+	});
 	it('falls back to counts for category-only data', () => {
 		const t = loadFixture('16-ids-codes-booleans.csv');
 		expect(suggestCharts(t).length).toBeGreaterThan(0);

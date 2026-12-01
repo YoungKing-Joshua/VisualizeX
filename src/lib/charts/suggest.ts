@@ -14,10 +14,17 @@ function usable(c: Column): boolean {
 	return c.profile.missing < c.profile.rows && c.invalid < c.profile.rows - c.profile.missing;
 }
 
+/** Number columns in file order; columns with many gaps (over 20%) go last. */
 function measures(table: Table): Column[] {
-	return table.columns
-		.filter((c) => c.settings.type === 'number' && usable(c))
-		.sort((a, b) => a.profile.missing + a.invalid - (b.profile.missing + b.invalid));
+	const gappy = (c: Column) => (c.profile.missing + c.invalid > c.profile.rows * 0.2 ? 1 : 0);
+	return table.columns.filter((c) => c.settings.type === 'number' && usable(c)).sort((a, b) => gappy(a) - gappy(b));
+}
+
+function hasNegative(c: Column): boolean {
+	const v = c.values;
+	if (!(v instanceof Float64Array)) return false;
+	for (let i = 0; i < v.length; i++) if (v[i] < 0) return true;
+	return false;
 }
 
 function categories(table: Table, maxDistinct = 60): Column[] {
@@ -82,7 +89,8 @@ export function suggestCharts(table: Table): Suggestion[] {
 	}
 	const smallCat = cats.find((c) => c.profile.distinct <= 8);
 	if (smallCat) {
-		const y = m[0];
+		// pie slices must be positive parts of a whole
+		const y = m.find((c) => !hasNegative(c));
 		out.push({
 			spec: { ...emptySpec('pie'), x: smallCat.key, y: y ? [y.key] : [], agg: y ? 'sum' : 'count' },
 			title: y ? `Share of ${y.name} by ${smallCat.name}` : `Share of rows by ${smallCat.name}`,
@@ -111,6 +119,34 @@ export function suggestCharts(table: Table): Suggestion[] {
 		});
 	}
 	return out.slice(0, 5);
+}
+
+/** Human title for the current chart, e.g. "Sum of revenue by region". */
+export function describeSpec(table: Table, spec: ChartSpec): string {
+	const x = findColumn(table, spec.x);
+	const ys = spec.y.map((k) => findColumn(table, k)).filter((c): c is Column => !!c);
+	const color = findColumn(table, spec.color);
+	const yText = ys.length ? ys.map((c) => c.name).join(', ') : 'rows';
+	const aggText = (agg: Aggregation) =>
+		!ys.length || agg === 'count' ? 'Number of ' + (ys.length ? `${yText} values` : 'rows') : agg === 'none' ? yText : `${aggLabel(agg)} ${yText}`;
+	const split = color ? `, split by ${color.name}` : '';
+	if (!x) return CHARTS[spec.kind].label + ' chart';
+	switch (spec.kind) {
+		case 'bar':
+			return `${aggText(spec.agg)} by ${x.name}${split}`;
+		case 'line':
+			return `${aggText(spec.agg)} over ${x.name}${split}`;
+		case 'scatter':
+			return `${yText} vs ${x.name}${split}`;
+		case 'pie':
+			return `Share of ${ys.length && spec.agg !== 'count' ? yText : 'rows'} by ${x.name}`;
+		case 'histogram':
+			return `Distribution of ${x.name}`;
+	}
+}
+
+function aggLabel(agg: Aggregation): string {
+	return { sum: 'Total', mean: 'Average', median: 'Median', min: 'Minimum', max: 'Maximum', count: 'Count of', none: '' }[agg];
 }
 
 /**

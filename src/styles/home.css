@@ -1,0 +1,122 @@
+/* Homepage styles, ported from legacy/css/style.css (scoped under .home). */
+
+.home {
+	text-align: center;
+}
+
+.home h2 {
+	text-align: center;
+}
+
+/* ***** Hero ***** */
+.home .banner {
+	display: block;
+	background-color: #000;
+	color: #fff;
+	position: relative;
+	background-size: cover;
+	background-position: center;
+}
+
+.home .banner-hero {
+	background-image: url('/images/hero-data-vis.jpg');
+	/* legacy used a fixed 60vh height; min-height keeps the text inside on small screens */
+	min-height: 60vh;
+	padding: 6% 15%;
+}
+
+.home .hero-container {
+	z-index: 2;
+	background-color: rgba(255, 255, 255, 0.4);
+	padding: 3%;
+}
+
+.home .banner-text {
+	color: var(--vx-navy);
+}
+
+.home .banner-text-p {
+	color: var(--vx-navy);
+	font-weight: bold;
+	font-size: 1.3rem;
+}
+
+.home .top-button {
+	padding: 10px;
+	border-radius: 8px;
+	background: linear-gradient(#105d69, #11999e);
+	color: #eaf6f6;
+	margin: 0 10px;
+}
+
+.home .top-button:hover,
+.home .top-button:focus {
+	color: #fff;
+}
+
+/* ***** Core areas ***** */
+.home .core-areas {
+	padding: 3% 10%;
+	background-color: #f9fafc;
+}
+
+.home .core-areas .row {
+	margin: 0;
+}
+
+.home .core-areas-box {
+	text-align: center;
+	padding: 3%;
+	margin: 2%;
+	background-color: #fff;
+	border-radius: 8px;
+	box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+	transition: transform 0.2s;
+}
+
+.home .core-areas-box:hover {
+	transform: translateY(-10px);
+}
+
+.home .core-areas-box img,
+.home .card-body img {
+	max-width: 100%;
+	height: auto;
+}
+
+.home .col-text-holder {
+	margin-top: 10px;
+	color: #111;
+}
+
+/* ***** Featured visualizations ***** */
+.home #featured-visualizations {
+	padding: 2% 10%;
+	margin: 0 auto 2%;
+}
+
+.home .feat-vis-heading {
+	padding: 2%;
+	color: var(--vx-navy);
+}
+
+.home .card {
+	padding: 3%;
+	text-align: center;
+}
+
+.home .visualization-comment {
+	padding: 2%;
+	margin: 2%;
+}
+
+@media (max-width: 576px) {
+	.home .banner-hero {
+		padding: 10% 6%;
+	}
+	.home .core-areas,
+	.home #featured-visualizations {
+		padding-left: 5%;
+		padding-right: 5%;
+	}
+}

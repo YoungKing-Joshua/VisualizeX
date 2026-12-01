@@ -1,11 +1,50 @@
-# ALX Portfolio Project: VisualizeX
+# VisualizeX
 
-Welcome to the README for my Portfolio Project, **VisualizeX**! This project marks a pivotal milestone in my development journey as both a student of the ALX - Holberton Software Engineering Programme and a growing developer. This serves as a testament of my skills, creativity, and technical abilities. Below, you'll find all the necessary information to understand, use, and appreciate the work I've put into this project.
+Upload a table of data, check how each column was understood, and get a correct, good-looking chart.
+Files are processed in your browser and never uploaded.
 
-## Project Overview
+## Run it
 
-VisualizeX is a Data Visualization Website aims to provide users with a powerful yet user-friendly platform to explore and understand complex datasets through interactive visualizations. The goal is to create an engaging and understandable platform for users to explore complex data effectively.
+Requires Node 20+.
 
-Team:
+```bash
+npm install
+npm run dev          # http://localhost:3000
+npm run build        # static site in out/
+npm start            # serve out/ at http://localhost:3000
+```
 
-Joshua Dei-Alorse  -> Role - *Frontend Developer & Backend Developer & Data Analyst*
+> Windows: run commands from the folder with its real casing (`...\Programming\VisualizeX`). A shell opened in
+> `visualizeX` makes Node load React twice and the build fails.
+
+## Test it
+
+```bash
+npm test                              # unit tests (Vitest)
+npm run build && npm run test:e2e     # browser tests (Playwright); first time: npx playwright install chromium
+node scripts/make-fixtures.mjs        # regenerate test-data/fixtures
+node scripts/make-fixtures.mjs --large  # also a 500k-row file for the scale test (git-ignored)
+```
+
+Every file placed anywhere in `test-data/` (except `generated/`) is checked by both suites: it must either chart
+or fail with a clear explanation.
+
+## Configure
+
+Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_WAITLIST_ENDPOINT` to open the waitlist.
+Social links live in `src/config/site.ts`.
+
+## Layout
+
+```
+src/lib/parsers     file format -> RawTable (CSV today)
+src/lib/profile     value readers + column type inference
+src/lib/table       normalized Table, loading, type overrides
+src/lib/charts      chart specs, suggestions, validation, ECharts options
+src/workers         parsing runs here, off the main thread
+src/components      site shell and visualizer UI
+legacy/             the original prototype (reference only)
+docs/               decisions.md, progress.md
+```
+
+Originally an ALX portfolio project by Joshua Dei-Alorse.

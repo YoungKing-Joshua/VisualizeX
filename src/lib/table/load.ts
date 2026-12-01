@@ -9,7 +9,7 @@ import { buildTable } from './build';
 import { TableLoadError } from './errors';
 import type { Table } from './types';
 
-export const ACCEPTED_EXTENSIONS = ['.csv', '.txt', '.tsv'];
+export { ACCEPTED_EXTENSIONS } from './formats';
 
 export interface LoadOptions {
 	fileName: string;
