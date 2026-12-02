@@ -1,2 +1,18 @@
 /** File extensions the uploader accepts (kept separate so UI code doesn't pull in the parsers). */
-export const ACCEPTED_EXTENSIONS = ['.csv', '.txt', '.tsv'];
+export const ACCEPTED_EXTENSIONS = [
+	'.csv',
+	'.tsv',
+	'.tab',
+	'.txt',
+	'.xlsx',
+	'.xlsm',
+	'.xlsb',
+	'.xls',
+	'.ods',
+	'.json',
+	'.ndjson',
+	'.jsonl',
+];
+
+/** Short description for the upload screen. */
+export const ACCEPTED_SUMMARY = 'CSV or TSV, Excel (.xlsx, .xls), OpenDocument (.ods) or JSON';

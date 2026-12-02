@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import type { LoadErrorInfo } from '@/lib/table/errors';
-import type { Table } from '@/lib/table/types';
+import type { SheetInfo, Table } from '@/lib/table/types';
 import type { LoadRequestOptions, LoadStage, WorkerResponse } from '@/workers/protocol';
 
 export interface LoadCallbacks {
 	onProgress: (stage: LoadStage, fraction: number) => void;
 	onDone: (table: Table) => void;
+	/** A workbook with several sheets: ask the user, then load again with `sheet`. */
+	onSheets: (sheets: SheetInfo[]) => void;
 	onError: (error: LoadErrorInfo) => void;
 }
 
@@ -36,6 +38,9 @@ export function useTableLoader() {
 				if (msg.type === 'progress') cb.onProgress(msg.stage, msg.fraction);
 				else if (msg.type === 'done') {
 					cb.onDone(msg.table);
+					terminate();
+				} else if (msg.type === 'sheets') {
+					cb.onSheets(msg.sheets);
 					terminate();
 				} else {
 					cb.onError(msg.error);

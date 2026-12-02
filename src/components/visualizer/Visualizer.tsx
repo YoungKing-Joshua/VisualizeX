@@ -10,11 +10,12 @@ import { describeSpec, specForKind, suggestCharts } from '@/lib/charts/suggest';
 import { defaultSettings } from '@/lib/profile/profile';
 import { applySettings } from '@/lib/table/build';
 import type { LoadErrorInfo } from '@/lib/table/errors';
-import type { ColumnSettings, Table } from '@/lib/table/types';
+import type { ColumnSettings, SheetInfo, Table } from '@/lib/table/types';
 import type { LoadStage } from '@/workers/protocol';
 import { ChartStep } from './ChartStep';
 import { FileSummary } from './FileSummary';
 import { ReviewStep } from './ReviewStep';
+import { SheetPicker } from './SheetPicker';
 import { LoadErrorView, LoadingView } from './StatusViews';
 import { Stepper, type Step } from './Stepper';
 import { ACCEPT_ATTR, UploadStep } from './UploadStep';
@@ -24,7 +25,10 @@ type Phase =
 	| { kind: 'idle' }
 	| { kind: 'loading'; fileName: string; stage: LoadStage; fraction: number }
 	| { kind: 'error'; fileName: string; error: LoadErrorInfo }
+	| { kind: 'sheets'; fileName: string; sheets: SheetInfo[]; current?: string }
 	| { kind: 'ready' };
+
+type LoadOpts = { delimiter?: string; hasHeader?: boolean; sheet?: string };
 
 export function Visualizer() {
 	const { load, cancel } = useTableLoader();
@@ -40,12 +44,16 @@ export function Visualizer() {
 	const headingRef = useRef<HTMLHeadingElement>(null);
 	const autoSample = useRef(false);
 
-	const start = (f: File, opts: { delimiter?: string; hasHeader?: boolean } = {}) => {
+	const start = (f: File, opts: LoadOpts = {}) => {
 		const reparse = file === f;
 		setFile(f);
 		setPhase({ kind: 'loading', fileName: f.name, stage: 'reading', fraction: 0 });
 		load(f, opts, {
 			onProgress: (stage, fraction) => setPhase({ kind: 'loading', fileName: f.name, stage, fraction }),
+			onSheets: (sheets) => {
+				setPhase({ kind: 'sheets', fileName: f.name, sheets });
+				setStep('upload');
+			},
 			onDone: (t) => {
 				setTable(t);
 				const s = suggestCharts(t);
@@ -149,12 +157,31 @@ export function Visualizer() {
 				<LoadErrorView fileName={phase.fileName} error={phase.error} onRetry={pickNewFile} onSample={() => openSample(SAMPLES[0].id)} />
 			</div>
 		);
+	} else if (phase.kind === 'sheets') {
+		body = (
+			<SheetPicker
+				fileName={phase.fileName}
+				sheets={phase.sheets}
+				current={phase.current}
+				onPick={(name) => file && start(file, { sheet: name })}
+				onCancel={() => setPhase(table ? { kind: 'ready' } : { kind: 'idle' })}
+			/>
+		);
 	} else if (!table || !spec || !prepared || step === 'upload') {
 		body = <UploadStep onFile={(f) => start(f)} onSample={openSample} sampleLoading={sampleLoading} />;
 	} else {
 		body = (
 			<div className="grid gap-4">
-				<FileSummary table={table} onReload={(opts) => file && start(file, opts)} onNewFile={pickNewFile} />
+				<FileSummary
+					table={table}
+					onReload={(opts) => file && start(file, { ...opts, sheet: table.source.sheet?.name })}
+					onNewFile={pickNewFile}
+					onChangeSheet={
+						table.source.sheet && table.source.sheet.all.filter((s) => s.rows > 0).length > 1
+							? () => setPhase({ kind: 'sheets', fileName: table.name, sheets: table.source.sheet!.all, current: table.source.sheet!.name })
+							: undefined
+					}
+				/>
 				{step === 'review' ? (
 					<ReviewStep
 						table={table}
@@ -201,7 +228,13 @@ export function Visualizer() {
 			/>
 			<Stepper current={effectiveStep} hasData={!!table && phase.kind === 'ready'} onGo={goTo} />
 			<h1 ref={headingRef} tabIndex={-1} className="sr-only">
-				{phase.kind === 'loading' ? `Opening ${phase.fileName}` : phase.kind === 'error' ? 'The file could not be opened' : STEP_HEADINGS[effectiveStep]}
+				{phase.kind === 'loading'
+					? `Opening ${phase.fileName}`
+					: phase.kind === 'error'
+						? 'The file could not be opened'
+						: phase.kind === 'sheets'
+							? 'Choose a sheet'
+							: STEP_HEADINGS[effectiveStep]}
 			</h1>
 			{body}
 		</div>

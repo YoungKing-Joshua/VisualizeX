@@ -25,14 +25,17 @@ export function resolveSampleSpec(table: Table, sample: SampleDataset): ChartSpe
 }
 
 export async function buildSampleOption(sample: SampleDataset): Promise<{ option: Record<string, unknown>; summary: string }> {
-	const [{ loadTable }, { prepareChart }, { buildOption }, { describeSpec }, file] = await Promise.all([
-		import('@/lib/table/load'),
+	// Samples are CSV: use the CSV parser directly so the homepage never downloads the Excel library.
+	const [{ parseCsvBytes }, { buildTable }, { prepareChart }, { buildOption }, { describeSpec }, file] = await Promise.all([
+		import('@/lib/parsers/csv'),
+		import('@/lib/table/build'),
 		import('@/lib/charts/prepare'),
 		import('@/lib/charts/option'),
 		import('@/lib/charts/suggest'),
 		fetchSampleFile(sample),
 	]);
-	const table = loadTable(new Uint8Array(await file.arrayBuffer()), { fileName: file.name, hints: { dateOrder: 'dmy' } });
+	const raw = parseCsvBytes(new Uint8Array(await file.arrayBuffer()), { fileName: file.name });
+	const table = buildTable(raw, { decimal: '.', dateOrder: 'dmy' });
 	const spec = resolveSampleSpec(table, sample);
 	const prepared = prepareChart(table, spec);
 	if (!prepared.ok) throw new Error(prepared.errors.map((e) => e.message).join(' '));

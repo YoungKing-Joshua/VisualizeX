@@ -89,6 +89,8 @@ test('accessibility: no serious or critical axe violations', async ({ page }) =>
 	await axe(page, 'chart step');
 	await page.getByRole('tab', { name: 'Data table' }).click();
 	await axe(page, 'data table');
+	await upload(page, join(FIXTURES, 'excel', '30-multi-sheet.xlsx'), { pickSheet: false });
+	await axe(page, 'sheet picker');
 });
 
 test('keyboard only: upload a sample, reach the chart, open export', async ({ page }, info) => {

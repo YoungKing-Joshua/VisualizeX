@@ -10,7 +10,7 @@
 import Papa from 'papaparse';
 import { TableLoadError } from '@/lib/table/errors';
 import type { RawTable, TableWarning } from '@/lib/table/types';
-import { isMissing, parseDate, parseNumber } from '@/lib/profile/values';
+import { mode, shapeGrid } from './grid';
 
 export interface CsvOptions {
 	fileName: string;
@@ -174,19 +174,6 @@ function countFields(line: string, delim: string): number {
 	return count;
 }
 
-function mode(nums: number[]): { value: number; share: number } {
-	const counts = new Map<number, number>();
-	for (const n of nums) counts.set(n, (counts.get(n) ?? 0) + 1);
-	let best = 0;
-	let bestCount = 0;
-	for (const [v, c] of counts) {
-		if (c > bestCount || (c === bestCount && v > best)) {
-			best = v;
-			bestCount = c;
-		}
-	}
-	return { value: best, share: nums.length ? bestCount / nums.length : 0 };
-}
 
 export function sniffDelimiter(text: string): string {
 	const lines = text
@@ -211,35 +198,12 @@ export function sniffDelimiter(text: string): string {
 	return best;
 }
 
+
 // ------------------------------------------------------------ text -> raw table
 
-function nonEmptyCount(row: string[]): number {
-	let n = 0;
-	for (const c of row) if (c.trim() !== '') n++;
-	return n;
-}
-
-function looksLikeDataValue(cell: string): boolean {
-	if (isMissing(cell)) return false;
-	return (
-		parseNumber(cell, '.') !== null ||
-		parseNumber(cell, ',') !== null ||
-		parseDate(cell, { order: 'dmy' }) !== null
-	);
-}
-
-/** True when the first row looks like data rather than column names. */
-export function firstRowIsData(first: string[], rest: string[][]): boolean {
-	const filled = first.filter((c) => c.trim() !== '');
-	if (filled.length === 0) return false;
-	if (!filled.every(looksLikeDataValue)) return false;
-	// Year-style headers ("2019", "2020") over numeric data are rare; if there's
-	// no following data we can't tell, so assume a header.
-	return rest.length > 0;
-}
+export { firstRowIsData } from './grid';
 
 export function parseCsvText(text: string, opts: CsvOptions & { bytes?: number; encoding?: string }): RawTable {
-	const warnings: TableWarning[] = [];
 	let body = text;
 
 	// Excel's "sep=;" hint line
@@ -276,165 +240,19 @@ export function parseCsvText(text: string, opts: CsvOptions & { bytes?: number; 
 		},
 	});
 
-	// Drop fully blank rows, remembering how many.
 	// The newline at the end of the last line yields one empty row; that is not a blank line.
 	if (rows.length && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === '') rows.pop();
-	let blankRows = 0;
-	const nonBlank: string[][] = [];
-	for (const r of rows) {
-		if (nonEmptyCount(r) === 0) blankRows++;
-		else nonBlank.push(r);
-	}
-	if (nonBlank.length === 0) {
-		throw new TableLoadError(
-			'The file is empty',
-			'The file only contains blank lines.',
-			'Check that you picked the right file.',
-			'empty-file',
-		);
-	}
 
-	// Typical row width from the first 1000 rows.
-	const probe = nonBlank.slice(0, 1000);
-	const width = mode(probe.map((r) => r.length)).value;
+	const grid = shapeGrid(rows, { hasHeader: opts.hasHeader, unit: 'line', container: 'file' });
+	const warnings: TableWarning[] = grid.warnings;
 
-	// Title / note lines above the header ("Sales report 2023", "Generated on ...").
-	let start = 0;
-	if (width >= 2) {
-		const needed = Math.max(2, Math.ceil(width * 0.5));
-		while (start < Math.min(nonBlank.length - 1, 30) && nonEmptyCount(nonBlank[start]) < needed) start++;
-		if (start >= 30 || start >= nonBlank.length - 1) start = 0;
-	}
-	const leading = nonBlank.slice(0, start);
-	let dataRows = nonBlank.slice(start);
-	if (start > 0) {
-		warnings.push({
-			code: 'preamble-skipped',
-			message: `Skipped ${start} line${start === 1 ? '' : 's'} above the column headers (${leading
-				.map((r) => `"${r.filter((c) => c.trim()).join(' ').slice(0, 40)}"`)
-				.join(', ')}).`,
-		});
-	}
-
-	// Footer notes: trailing rows with a single non-numeric cell in a multi-column file.
-	if (width >= 3) {
-		let end = dataRows.length;
-		while (end > 1) {
-			const r = dataRows[end - 1];
-			const filled = r.filter((c) => c.trim() !== '');
-			if (filled.length === 1 && parseNumber(filled[0]) === null && dataRows.length - end < 5) end--;
-			else break;
-		}
-		if (end < dataRows.length) {
-			const removed = dataRows.length - end;
-			warnings.push({
-				code: 'footer-skipped',
-				message: `Skipped ${removed} note line${removed === 1 ? '' : 's'} at the end of the file (e.g. "${dataRows[end]
-					.filter((c) => c.trim())
-					.join(' ')
-					.slice(0, 40)}").`,
-			});
-			dataRows = dataRows.slice(0, end);
-		}
-	}
-
-	const hasHeader = opts.hasHeader ?? !firstRowIsData(dataRows[0], dataRows.slice(1));
-	let headers = hasHeader ? dataRows[0].map((h) => h.trim()) : [];
-	const body2 = hasHeader ? dataRows.slice(1) : dataRows;
-	if (body2.length === 0) {
-		throw new TableLoadError(
-			'The file has column names but no data',
-			`Found the columns ${headers
-				.filter((h) => h)
-				.slice(0, 5)
-				.map((h) => `"${h}"`)
-				.join(', ')}${headers.length > 5 ? ', ...' : ''}, but no rows of data underneath.`,
-			'Check that the file was exported completely. If the first row is actually data, turn off "First row contains column names".',
-			'no-rows',
-		);
-	}
-
-	// A "Total" row at the bottom would double-count in charts.
-	const lastRow = body2[body2.length - 1];
-	const firstCell = lastRow.find((c) => c.trim() !== '')?.trim() ?? '';
-	if (body2.length > 2 && /^(grand\s+)?totals?:?$/i.test(firstCell)) {
-		body2.pop();
-		warnings.push({
-			code: 'total-row-skipped',
-			message: `Skipped the "${firstCell}" row at the end so it isn't counted twice in charts.`,
-		});
-	}
-
-	// Normalise row widths.
-	let cols = Math.max(hasHeader ? headers.length : 0, width);
-	if (hasHeader) {
-		// Trailing empty header cells with no data under them are dropped later.
-		while (headers.length < cols) headers.push('');
-	}
-	let short = 0;
-	let long = 0;
-	const longExamples: number[] = [];
-	for (let i = 0; i < body2.length; i++) {
-		const r = body2[i];
-		if (r.length < cols) {
-			short++;
-			while (r.length < cols) r.push('');
-		} else if (r.length > cols) {
-			// extra cells: drop if empty, otherwise widen the table
-			let last = r.length;
-			while (last > cols && r[last - 1].trim() === '') last--;
-			r.length = last;
-			if (last > cols) {
-				long++;
-				if (longExamples.length < 3) longExamples.push(i + 1);
-				cols = last;
-			}
-		}
-	}
-	if (long) {
-		for (const r of body2) while (r.length < cols) r.push('');
-		while (headers.length < cols) headers.push('');
-		warnings.push({
-			code: 'ragged-long',
-			message: `${long} row${long === 1 ? ' has' : 's have'} more values than there are column names (e.g. data row ${longExamples.join(', ')}). Extra columns were added; check the delimiter if this looks wrong.`,
-		});
-	}
-	if (short) {
-		warnings.push({
-			code: 'ragged-short',
-			message: `${short} row${short === 1 ? ' has' : 's have'} fewer values than there are columns; the missing cells were left blank.`,
-		});
-	}
-
-	// Drop columns with no header and no data at all (trailing delimiters).
-	const keep: number[] = [];
-	for (let c = 0; c < cols; c++) {
-		const named = hasHeader && (headers[c] ?? '').trim() !== '';
-		if (named || body2.some((r) => (r[c] ?? '').trim() !== '')) keep.push(c);
-	}
-	if (keep.length < cols) {
-		headers = keep.map((c) => headers[c] ?? '');
-		for (let i = 0; i < body2.length; i++) body2[i] = keep.map((c) => body2[i][c]);
-		cols = keep.length;
-	}
-	if (!hasHeader) headers = Array.from({ length: cols }, () => '');
-
-	if (blankRows) {
-		warnings.push({ code: 'blank-rows', message: `Ignored ${blankRows} blank line${blankRows === 1 ? '' : 's'}.` });
-	}
 	if (quoteErrorRows.length) {
 		warnings.push({
 			code: 'quotes',
 			message: `Some quotation marks are not closed properly (near row ${quoteErrorRows.join(', ')}). Values around there may have been merged; check those rows.`,
 		});
 	}
-	if (!hasHeader) {
-		warnings.push({
-			code: 'no-header',
-			message: 'The first row looks like data, so columns were named "Column 1", "Column 2", ... You can change this under file settings.',
-		});
-	}
-	if (cols === 1 && body.length > 0) {
+	if (grid.headers.length === 1 && body.length > 0) {
 		const line = body.split(/\r?\n/, 1)[0];
 		if (/[,;\t|]/.test(line)) {
 			warnings.push({
@@ -446,22 +264,24 @@ export function parseCsvText(text: string, opts: CsvOptions & { bytes?: number; 
 
 	opts.onProgress?.(1);
 	return {
-		headers,
-		rows: body2,
+		headers: grid.headers,
+		rows: grid.rows,
 		warnings,
 		source: {
 			fileName: opts.fileName,
 			format: 'csv',
+			formatLabel: delimiter === '\t' ? 'Tab-separated text' : 'CSV',
 			bytes: opts.bytes ?? body.length,
 			encoding: opts.encoding ?? 'UTF-8',
 			delimiter,
-			hasHeader,
-			headerLine: start + 1,
-			skippedLeadingLines: start,
+			hasHeader: grid.hasHeader,
+			headerLine: grid.skippedLeading + 1,
+			skippedLeadingLines: grid.skippedLeading,
 		},
 	};
 }
 
+/** Decode and parse delimited text. Callers have already ruled out binary formats. */
 export function parseCsvBytes(bytes: Uint8Array, opts: CsvOptions): RawTable {
 	if (bytes.length === 0) {
 		throw new TableLoadError(

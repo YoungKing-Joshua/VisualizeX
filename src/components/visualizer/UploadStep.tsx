@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { SAMPLES } from '@/config/samples';
-import { ACCEPTED_EXTENSIONS } from '@/lib/table/formats';
+import { ACCEPTED_EXTENSIONS, ACCEPTED_SUMMARY } from '@/lib/table/formats';
 import { UploadIcon } from './icons';
 
 export const ACCEPT_ATTR = [...ACCEPTED_EXTENSIONS, 'text/csv', 'text/plain'].join(',');
@@ -39,7 +39,7 @@ export function UploadStep({ onFile, onSample, sampleLoading }: Props) {
 					<UploadIcon />
 				</span>
 				<h2 className="mt-4 text-2xl font-bold tracking-tight text-ink">Drop a data file here</h2>
-				<p className="mt-1 text-muted">CSV or other delimited text ({ACCEPTED_EXTENSIONS.join(', ')}). No size limit.</p>
+				<p className="mt-1 text-muted">{ACCEPTED_SUMMARY}.</p>
 				<button type="button" className="btn-primary mt-6 min-h-12 px-6 text-base" onClick={() => inputRef.current?.click()}>
 					Choose a file
 				</button>

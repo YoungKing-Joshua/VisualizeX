@@ -25,6 +25,7 @@ npm run build && npm run test:e2e     # browser tests (Playwright); first time: 
 node scripts/make-fixtures.mjs        # regenerate test-data/fixtures
 node scripts/make-fixtures.mjs --large  # also a 500k-row file for the scale test (git-ignored)
 node scripts/make-samples.mjs         # regenerate the bundled sample datasets in public/samples
+node scripts/make-format-fixtures.mjs # regenerate spreadsheet / JSON / TSV fixtures (--large: 200k-row files)
 ```
 
 Every file placed anywhere in `test-data/` (except `generated/`) is checked by both suites: it must either chart
@@ -38,7 +39,9 @@ Social links live in `src/config/site.ts`.
 ## Layout
 
 ```
-src/lib/parsers     file format -> RawTable (CSV today)
+src/lib/parsers     file format -> RawTable: csv (incl. TSV), excel (xlsx/xls/ods via SheetJS), json (incl. NDJSON),
+                    grid (shared row handling), zipinfo (pre-checks for workbooks)
+vendor/             SheetJS CE tarball from the SheetJS CDN (see docs/decisions.md for why not npm)
 src/lib/profile     value readers + column type inference
 src/lib/table       normalized Table, loading, type overrides
 src/lib/charts      chart specs, suggestions, validation, ECharts options

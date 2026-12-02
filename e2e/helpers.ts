@@ -11,14 +11,26 @@ export function trackErrors(page: Page): string[] {
 
 export const renderedChart = (page: Page) => page.locator('[data-testid="chart"][data-state="rendered"]');
 
-/** Upload a file on /visualize/ and wait until it is either loaded (Review step) or rejected. */
-export async function upload(page: Page, file: string): Promise<'review' | 'load-error'> {
+/**
+ * Upload a file on /visualize/ and wait until it is loaded (Review step) or rejected.
+ * Workbooks with several sheets show the sheet picker first; by default the sheet
+ * marked "Most data" is picked (pass pickSheet: false to stop at the picker).
+ */
+export async function upload(page: Page, file: string, { pickSheet = true } = {}): Promise<'review' | 'load-error' | 'sheets'> {
 	await page.goto('/visualize/');
 	await page.getByTestId('file-input').setInputFiles(file);
 	const review = page.getByTestId('continue-to-chart');
 	const loadError = page.getByTestId('load-error');
-	await expect(review.or(loadError).first()).toBeVisible({ timeout: 60000 });
-	return (await loadError.isVisible()) ? 'load-error' : 'review';
+	const picker = page.getByTestId('sheet-picker');
+	await expect(review.or(loadError).or(picker).first()).toBeVisible({ timeout: 60000 });
+	if (await loadError.isVisible()) return 'load-error';
+	if (await picker.isVisible()) {
+		if (!pickSheet) return 'sheets';
+		await page.getByTestId('sheet-option').filter({ hasText: 'Most data' }).click();
+		await expect(review.or(loadError).first()).toBeVisible({ timeout: 60000 });
+		return (await loadError.isVisible()) ? 'load-error' : 'review';
+	}
+	return 'review';
 }
 
 /** From the Review step, continue to the chart and return the outcome. */

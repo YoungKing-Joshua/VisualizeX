@@ -21,11 +21,26 @@ interface Props {
 	table: Table;
 	onReload: (opts: { delimiter?: string; hasHeader?: boolean }) => void;
 	onNewFile: () => void;
+	/** Workbooks with several sheets: go back to the sheet picker. */
+	onChangeSheet?: () => void;
 }
 
-export function FileSummary({ table, onReload, onNewFile }: Props) {
+export function FileSummary({ table, onReload, onNewFile, onChangeSheet }: Props) {
 	const s = table.source;
+	const isText = s.format === 'csv';
+	// JSON records take their column names from the keys, so there is nothing to set.
+	const hasSettings = isText || s.format === 'excel' || (s.format === 'json' && s.jsonPath === '' && !s.hasHeader);
 	const delimLabel = DELIMITERS.find(([d]) => d === s.delimiter)?.[1] ?? JSON.stringify(s.delimiter);
+	const meta = [
+		`${table.rowCount.toLocaleString('en-US')} rows`,
+		`${table.columns.length} columns`,
+		bytes(s.bytes),
+		s.formatLabel ?? s.format.toUpperCase(),
+		isText ? s.encoding : null,
+		isText ? delimLabel : null,
+		s.sheet ? `Sheet: ${s.sheet.name}` : null,
+		s.jsonPath ? `Records at ${s.jsonPath}` : null,
+	].filter(Boolean);
 	return (
 		<section className="panel px-4 py-3 sm:px-5" aria-label="File summary">
 			<div className="flex flex-wrap items-center justify-between gap-3">
@@ -33,32 +48,42 @@ export function FileSummary({ table, onReload, onNewFile }: Props) {
 					<p className="truncate font-semibold text-brand-dark" data-testid="file-name" title={table.name}>
 						{table.name}
 					</p>
-					<p className="tabular text-sm text-muted">
-						{table.rowCount.toLocaleString('en-US')} rows · {table.columns.length} columns · {bytes(s.bytes)} · {s.encoding} · {delimLabel}
+					<p className="tabular text-sm text-muted" data-testid="file-meta">
+						{meta.join(' · ')}
 					</p>
 				</div>
-				<div className="flex gap-2">
+				<div className="flex flex-wrap gap-2">
+					{onChangeSheet && (
+						<button type="button" className="btn-secondary min-h-9 px-3" onClick={onChangeSheet}>
+							Change sheet
+						</button>
+					)}
+					{hasSettings && (
 					<Popover.Root>
 						<Popover.Trigger className="btn-secondary min-h-9 px-3">File settings</Popover.Trigger>
 						<Popover.Portal>
 							<Popover.Content align="end" sideOffset={6} className="z-50 w-72 rounded-xl border border-line bg-white p-4 shadow-[var(--shadow-pop)] animate-fade-in">
-								<p className="mb-3 text-sm text-muted">If columns look wrong, the file may use a different separator.</p>
-								<label className="field-label" htmlFor="delimiter">
-									Values are separated by
-								</label>
-								<select id="delimiter" className="select" value={s.delimiter} onChange={(e) => onReload({ delimiter: e.target.value, hasHeader: s.hasHeader })}>
-									{DELIMITERS.map(([d, label]) => (
-										<option key={label} value={d}>
-											{label}
-										</option>
-									))}
-								</select>
-								<label className="mt-4 flex items-start gap-2 text-sm">
+								{isText && (
+									<>
+										<p className="mb-3 text-sm text-muted">If columns look wrong, the file may use a different separator.</p>
+										<label className="field-label" htmlFor="delimiter">
+											Values are separated by
+										</label>
+										<select id="delimiter" className="select" value={s.delimiter} onChange={(e) => onReload({ delimiter: e.target.value, hasHeader: s.hasHeader })}>
+											{DELIMITERS.map(([d, label]) => (
+												<option key={label} value={d}>
+													{label}
+												</option>
+											))}
+										</select>
+									</>
+								)}
+								<label className={`${isText ? 'mt-4 ' : ''}flex items-start gap-2 text-sm`}>
 									<input
 										type="checkbox"
 										className="mt-0.5 size-4 accent-[#055160]"
 										checked={s.hasHeader}
-										onChange={(e) => onReload({ delimiter: s.delimiter, hasHeader: e.target.checked })}
+										onChange={(e) => onReload({ delimiter: isText ? s.delimiter : undefined, hasHeader: e.target.checked })}
 									/>
 									<span>First row contains column names</span>
 								</label>
@@ -66,6 +91,7 @@ export function FileSummary({ table, onReload, onNewFile }: Props) {
 							</Popover.Content>
 						</Popover.Portal>
 					</Popover.Root>
+					)}
 					<button type="button" className="btn-secondary min-h-9 px-3" onClick={onNewFile}>
 						New file
 					</button>

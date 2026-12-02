@@ -4,7 +4,7 @@ import { Visualizer } from '@/components/visualizer/Visualizer';
 
 export const metadata: Metadata = {
 	title: 'Visualize Data',
-	description: 'Upload a CSV file and turn it into a chart. Your data stays in your browser.',
+	description: 'Upload a CSV, Excel or JSON file and turn it into a chart. Your data stays in your browser.',
 };
 
 export default function VisualizePage() {

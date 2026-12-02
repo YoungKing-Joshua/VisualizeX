@@ -1,0 +1,68 @@
+[
+  {
+    "id": 1,
+    "name": "Ama",
+    "joined": "2023-04-01",
+    "active": true,
+    "score": 88.5,
+    "address": {
+      "city": "Accra",
+      "region": "Greater Accra"
+    },
+    "tags": [
+      "admin",
+      "beta"
+    ]
+  },
+  {
+    "id": 2,
+    "name": "Kofi",
+    "joined": "2023-05-12",
+    "active": false,
+    "score": 92,
+    "address": {
+      "city": "Kumasi",
+      "region": "Ashanti"
+    },
+    "tags": []
+  },
+  {
+    "id": 3,
+    "name": "Esi",
+    "joined": "2023-06-30",
+    "active": true,
+    "score": null,
+    "address": {
+      "city": "Cape Coast",
+      "region": "Central"
+    },
+    "tags": [
+      "beta"
+    ]
+  },
+  {
+    "id": 4,
+    "name": "Yaw",
+    "joined": "2023-08-02",
+    "active": true,
+    "score": 79.25,
+    "address": {
+      "city": "Tamale"
+    }
+  },
+  {
+    "id": 5,
+    "name": "Abena",
+    "joined": "2023-09-15",
+    "active": false,
+    "score": 85,
+    "address": {
+      "city": "Ho",
+      "region": "Volta"
+    },
+    "tags": [
+      "admin"
+    ],
+    "nickname": "Abby"
+  }
+]

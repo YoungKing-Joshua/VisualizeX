@@ -93,6 +93,49 @@ test('iterate: chart types, column override, file settings, rows', async ({ page
 	expect(errors).toEqual([]);
 });
 
+test('workbook: pick a sheet, chart it, switch sheets', async ({ page }) => {
+	const errors = trackErrors(page);
+	expect(await upload(page, join(TEST_DATA, 'fixtures', 'excel', '30-multi-sheet.xlsx'), { pickSheet: false })).toBe('sheets');
+	const options = page.getByTestId('sheet-option');
+	// match on the sheet name (its title attribute), not on preview text
+	const sheetOpt = (name: string) => options.filter({ has: page.locator(`span[title="${name}"]`) });
+	await expect(options).toHaveCount(5);
+	await expect(sheetOpt('Empty')).toBeDisabled();
+	await expect(sheetOpt('Lookup')).toContainText('Hidden');
+	await sheetOpt('Sales').click();
+
+	await expect(page.getByTestId('file-meta')).toContainText('Sheet: Sales');
+	await expect(page.getByTestId('file-meta')).toContainText('Excel (.xlsx)');
+	await expect(page.getByTestId('file-warnings')).toContainText('merged cell');
+	await expect(page.getByTestId('column-card')).toHaveCount(7);
+	await continueToChart(page);
+
+	await page.getByRole('button', { name: 'Change sheet' }).click();
+	await expect(sheetOpt('Sales')).toContainText('Open now');
+	await sheetOpt('Targets').click();
+	await expect(page.getByTestId('file-meta')).toContainText('Sheet: Targets');
+	await continueToChart(page);
+	expect(errors).toEqual([]);
+});
+
+test('JSON with nested records goes straight to Review', async ({ page }) => {
+	const errors = trackErrors(page);
+	expect(await upload(page, join(TEST_DATA, 'fixtures', 'json', '51-wrapped.json'))).toBe('review');
+	await expect(page.getByTestId('file-meta')).toContainText('Records at data.items');
+	await expect(page.getByRole('button', { name: 'File settings' })).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'address.city' })).toBeVisible();
+	await continueToChart(page);
+	expect(errors).toEqual([]);
+});
+
+test('JSON syntax errors read cleanly in the browser (no raw snippet)', async ({ page }) => {
+	expect(await upload(page, join(TEST_DATA, 'fixtures', 'json', '56-syntax-error.json'))).toBe('load-error');
+	const box = page.getByTestId('load-error');
+	await expect(box).toContainText('near line 3');
+	await expect(box).toContainText('comma just before a closing bracket');
+	await expect(box).not.toContainText('"b"');
+});
+
 test('export PNG, SVG and CSV', async ({ page }) => {
 	await upload(page, join(TEST_DATA, 'fixtures', '02-messy-numbers.csv'));
 	await continueToChart(page);

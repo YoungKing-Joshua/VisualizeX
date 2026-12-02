@@ -134,8 +134,10 @@ describe('CSV fixtures', () => {
 		expectLoadError('13-header-only.csv', 'no-rows');
 	});
 
-	it('15 Excel renamed to .csv fails clearly', () => {
-		expectLoadError('15-excel-renamed.csv', 'binary-zip');
+	it('15 a zip header with nothing behind it (named .csv) is reported as a damaged workbook', () => {
+		// Files are routed by content, so this reaches the spreadsheet reader. A real workbook
+		// named .csv opens normally (see excel/42-excel-named.csv).
+		expectLoadError('15-excel-renamed.csv', 'spreadsheet-corrupt');
 	});
 
 	it('16 ids, codes and booleans', () => {

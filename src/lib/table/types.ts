@@ -33,12 +33,32 @@ export interface RawTable {
 	source: SourceInfo;
 }
 
+export type SourceFormat = 'csv' | 'excel' | 'json';
+
+export interface SheetInfo {
+	name: string;
+	index: number;
+	hidden: boolean;
+	/** Used range size (rows x columns), before header detection. */
+	rows: number;
+	cols: number;
+	/** First few non-blank rows, for the sheet picker. */
+	preview: string[][];
+}
+
 export interface SourceInfo {
 	fileName: string;
-	format: 'csv';
+	format: SourceFormat;
+	/** Human label of the concrete format, e.g. "CSV", "Excel (.xlsx)", "JSON lines". */
+	formatLabel?: string;
 	bytes: number;
 	encoding: string;
+	/** Delimiter for text formats; '' when not applicable. */
 	delimiter: string;
+	/** Spreadsheets: the sheet this table came from, and the workbook's other sheets. */
+	sheet?: { name: string; index: number; all: SheetInfo[] };
+	/** JSON: where the records were found, e.g. "data.items" ("" = the top level). */
+	jsonPath?: string;
 	hasHeader: boolean;
 	/** 1-based line number of the header row in the original file. */
 	headerLine: number;

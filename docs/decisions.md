@@ -83,6 +83,59 @@ Kept the homepage port faithful with minimal change in Phase 1.
 - ECharts and the data engine load through `import()`: the homepage downloads them only when a sample chart scrolls
   into view, and the visualizer only when the first chart is shown.
 
+## 2026-12-02 · Excel library: SheetJS CE 0.20.3, vendored from the SheetJS CDN
+
+**The problem with `npm install xlsx`.** The `xlsx` package on the npm registry is stuck at 0.18.5 (SheetJS stopped
+publishing there). That version has two published vulnerabilities, both triggered by reading a crafted file, which
+is exactly what an upload tool does:
+- CVE-2023-30533, prototype pollution: affects ≤ 0.19.2, fixed in 0.19.3.
+- CVE-2024-22363, ReDoS: affects ≤ 0.20.1, fixed in 0.20.2.
+
+**What we use.** SheetJS CE 0.20.3 from the official SheetJS CDN (the SheetJS docs call the CDN the authoritative
+source). It is newer than both fixes, and the SheetJS advisories page lists no other CVEs.
+- Following SheetJS's own recommendation, the tarball is vendored at `vendor/xlsx-0.20.3.tgz` and installed with
+  `"xlsx": "file:vendor/xlsx-0.20.3.tgz"`. Builds never fetch it from the network, and the lockfile pins its sha512.
+- SHA-256 of the tarball: `8DC73FC3B00203E72D176E85B50938627C7B086E607C682E8D3C22C02BB99FE8`.
+- Inspected before installing: Apache-2.0, **zero dependencies**, **no install/preinstall/postinstall scripts**.
+
+**Alternatives considered.**
+- ExcelJS (npm 4.4.0, last published Dec 2024): xlsx only (no .xls/.ods), many transitive dependencies, larger
+  attack surface.
+- read-excel-file: actively maintained, but .xlsx only, with no merged-cell or multi-format support.
+- Unofficial npm republishes of SheetJS (e.g. `@keep-lts/xlsx`): third-party re-uploads of someone else's code.
+  That is the supply-chain risk we want to avoid.
+
+**How we use it defensively.**
+- Parsing runs only in the Web Worker, so a hostile file can at worst stall or crash the worker, not the page.
+- Read options: `bookVBA: false` (macros never extracted), `cellStyles: false`, `WTF: false`.
+- A cheap read of the zip directory runs before SheetJS: refuse more than 1.5 GB unpacked or ZIP64, and detect
+  macros so we can say they were ignored.
+- Sheets are capped at 20M cells.
+- Every SheetJS error is mapped to a plain-language TableLoadError.
+- SheetJS (with its codepage tables) is a separate ~800 KB chunk loaded only by the parsing worker. The homepage and
+  page bundles don't include it.
+
+**Revisit when** SheetJS publishes a release with new advisories (check https://cdn.sheetjs.com/advisories). To
+update, download the new tarball into `vendor/`, inspect it the same way, update `package.json` and this note.
+
+## 2026-12-02 · JSON shapes and flattening
+
+Only plain JSON (`JSON.parse`) is used. There's no third-party parser to vet, and parsed keys go into `Map`s, so a
+`__proto__` key is just data. For shape detection and flattening rules, see the header of
+`src/lib/parsers/json.ts`.
+
+## 2026-12-02 · Formats not added (recommendations for the owner)
+
+- **Parquet:** worth adding, in Phase 4. It's the format analysts increasingly get from data warehouses, and it's
+  columnar, which suits large data. Do it with DuckDB-WASM (which Phase 4 is likely to adopt for scale anyway) or
+  `hyparquet` (small, pure JS, actively maintained), so the decision can be made together.
+- **Google Sheets links:** not recommended for now. Fetching a sheet means the browser contacts Google on the user's
+  behalf. It only works for sheets shared publicly or published to the web, private sheets need Google sign-in
+  (OAuth), and it changes the "everything stays on your device" story, so it should be a product decision. Today,
+  File → Download → CSV or .xlsx in Google Sheets works with VisualizeX.
+- **SPSS / Stata / SAS:** niche for this audience; they get a clear "export as CSV" message.
+- **XML (generic) / fixed-width text:** rare and ambiguous to tabulate; not worth the complexity now.
+
 ## 2026-12-01 · Export
 
 PNG is drawn off-screen at 1200×720 and 2x pixel ratio. SVG uses ECharts' SSR SVG renderer (no DOM). Both add the

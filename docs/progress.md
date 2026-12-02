@@ -5,7 +5,62 @@
   Failures come back as a fix round on the data engine (`src/lib`: parsers, profile, table, charts), which stays
   separate from the UI (`src/components`, `src/app`).
 
-## Phase 2: App design and usability (built; waiting for owner review)
+## Phase 3: More formats (built; waiting for owner review)
+
+### Done
+- **New parsers, all producing the same RawTable:**
+  - `src/lib/parsers/excel.ts`: .xlsx, .xlsm, .xlsb, .xls, .ods, via SheetJS CE 0.20.3, vendored.
+  - `src/lib/parsers/json.ts`: JSON and NDJSON / JSON Lines.
+  - TSV and other delimited text keep using the CSV parser.
+  - The row-handling stage was moved out of the CSV parser into `src/lib/parsers/grid.ts`, so every format gets the
+    same title-row, header, blank-row, footer, Total-row and ragged-row handling. CSV behaviour is unchanged; every
+    Phase 1 test still passes.
+- **Routing by content:**
+  - Zip and OLE containers go to the spreadsheet reader, whatever their name, so an Excel file named `.csv` opens.
+  - HTML/XML "spreadsheets" and CSV saved with an `.xls` name are handled.
+  - `.txt`, `.dat` and extension-less files are checked for JSON.
+  - Parquet, SPSS, Stata, SAS, R, SQLite and Access get a clear "export it as CSV or Excel" message.
+- **Spreadsheets:**
+  - sheet picker with size, a preview and hidden/empty markers ("Change sheet" later); a one-sheet workbook skips it;
+  - header found below title rows;
+  - merged cells filled (title banners left alone);
+  - formulas shown as their saved results, with those lacking one reported;
+  - dates read from date-formatted cells, including the 1904 system, with no time-zone shifts;
+  - percent and currency formats kept;
+  - zero-padded codes keep their zeros;
+  - Excel error values treated as missing.
+- **JSON:**
+  - arrays of objects;
+  - records nested in a wrapper (largest array within 3 levels, path reported);
+  - keyed objects, columnar objects, arrays of arrays, arrays of values, and single objects;
+  - nested objects flattened to `a.b.c`, lists of values joined with `; `, lists of records kept as text (reported);
+  - NDJSON with bad lines skipped and reported;
+  - syntax errors give the line number and the likely cause.
+- **Safety:**
+  - macros are never read or run (the user is told they were ignored);
+  - zip directories are checked before unpacking (refused above 1.5 GB unpacked, or ZIP64);
+  - sheets and JSON are capped at 20M cells, with a clear message;
+  - damaged, password-protected, empty and not-a-workbook files each get a specific error;
+  - random bytes never crash.
+- **Fixtures** (`scripts/make-format-fixtures.mjs`): 13 spreadsheet, 11 JSON and 1 TSV files, plus optional
+  200k-row workbook and JSON files (`--large`, git-ignored).
+
+### Known issues / limits
+- **Large workbooks are slow to parse:** 200k rows × 6 columns took about 12 s, nearly all inside SheetJS's XML
+  parser, against about 2 s for the same data as JSON. It runs in the worker, so the page stays responsive, but the
+  progress bar can't move during that step. Phase 4 should look at a streaming reader or suggesting CSV for huge
+  sheets.
+- **Formulas need a saved result:** workbooks written by tools that don't store results (some generators) show those
+  cells blank, with a note. We don't recalculate.
+- **Fixture provenance:** the workbook fixtures were written by SheetJS. Real Excel files differ in detail (styles,
+  shared strings and formulas, rich text), so the owner's real files remain the final check. The `.ods` fixture lost
+  its date formats when written (a SheetJS writer limitation), so ODS dates are tested less than xlsx/xls dates.
+- **Time-only cells** (e.g. `09:30`) come through as text, not times.
+- **JSON integers above 2^53** (e.g. 64-bit IDs written as numbers) lose precision in `JSON.parse`. IDs written as
+  strings are fine.
+- **Apple Numbers (`.numbers`)** is routed to SheetJS but not tested and not advertised in the file picker.
+
+## Phase 2: App design and usability (approved 2026-12-02)
 
 ### Done
 - **Styling:** Bootstrap removed. Tailwind v4 with design tokens (legacy palette, plus a darker "teal-strong" for
