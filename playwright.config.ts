@@ -8,7 +8,9 @@ export default defineConfig({
 	reporter: [['list']],
 	use: { baseURL: 'http://localhost:3123', trace: 'retain-on-failure' },
 	projects: [
-		{ name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+		{ name: 'desktop', use: { ...devices['Desktop Chrome'] }, testIgnore: /scale\.spec\.ts/ },
+		// Large-file checks: run on their own (npm run test:scale), one at a time, as they need memory.
+		{ name: 'scale', use: { ...devices['Desktop Chrome'] }, testMatch: /scale\.spec\.ts/ },
 		{ name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /site\.spec\.ts/ },
 	],
 	webServer: {

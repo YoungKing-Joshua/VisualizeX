@@ -205,6 +205,7 @@ out('text', '61-report.tsv', ['region\tquarter\trevenue', 'North\tQ1\t1200.50', 
 	const n = 500;
 	const regions = ['North', 'South', 'East', 'West'];
 	const buf = parquetWriteBuffer({
+		rowGroupSize: 100, // several row groups, so chunked reading is exercised
 		columnData: [
 			{ name: 'reading_time', data: Array.from({ length: n }, (_, i) => new Date(Date.UTC(2024, 0, 1) + i * 3600000)), type: 'TIMESTAMP' },
 			{ name: 'region', data: Array.from({ length: n }, (_, i) => regions[i % 4]), type: 'STRING' },

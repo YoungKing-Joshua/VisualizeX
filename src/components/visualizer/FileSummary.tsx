@@ -1,7 +1,7 @@
 'use client';
 
 import { Popover } from 'radix-ui';
-import type { Table } from '@/lib/table/types';
+import type { TableMeta as Table } from '@/lib/table/types';
 import { WarnIcon } from './icons';
 
 const DELIMITERS: [string, string][] = [

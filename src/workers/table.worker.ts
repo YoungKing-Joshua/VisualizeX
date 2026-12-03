@@ -1,10 +1,20 @@
 /**
- * Parsing + profiling run here so the page never freezes on large files.
- * Workbooks with several sheets answer with the sheet list first; the page then
- * asks again with the chosen sheet.
+ * The data worker. It loads a file (streaming where possible), keeps the table,
+ * and answers requests: prepare a chart, prepare preview thumbnails, re-type a
+ * column. The page never holds the data itself, so large files never block or
+ * bloat the page, and nothing is copied back and forth except small results.
  */
+import { fitForDisplay } from '@/lib/charts/display';
+import { prepareChart } from '@/lib/charts/prepare';
+import { suggestCharts } from '@/lib/charts/suggest';
+import { defaultSettings } from '@/lib/profile/profile';
+import { applySettings } from '@/lib/table/build';
+import { hintsForLocale } from '@/lib/table/detect';
 import { toLoadErrorInfo } from '@/lib/table/errors';
-import { hintsForLocale, loadFile } from '@/lib/table/load';
+import { loadBlob } from '@/lib/table/loadAsync';
+import { tableMeta } from '@/lib/table/meta';
+import { sampleTable } from '@/lib/table/sample';
+import type { Table } from '@/lib/table/types';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
 // Typed narrowly to avoid pulling the "webworker" lib, which conflicts with "dom".
@@ -13,30 +23,85 @@ const ctx = self as unknown as {
 	postMessage: (message: WorkerResponse) => void;
 };
 
+let table: Table | null = null;
+/** Sampled copies for previews, rebuilt when the table changes. */
+let samples = new Map<number, Table>();
+
+function setTable(t: Table) {
+	table = t;
+	samples = new Map();
+}
+
+function sampled(rows: number | undefined): Table {
+	if (!table) throw new Error('No table loaded');
+	if (!rows || table.rowCount <= rows) return table;
+	let s = samples.get(rows);
+	if (!s) {
+		s = sampleTable(table, rows).table;
+		samples.set(rows, s);
+	}
+	return s;
+}
+
+function loaded(id: number) {
+	const t = table!;
+	return { type: 'loaded' as const, id, meta: tableMeta(t), suggestions: suggestCharts(t) };
+}
+
 ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-	const { id, file, options } = event.data;
-	const post = (msg: WorkerResponse) => ctx.postMessage(msg);
+	const msg = event.data;
+	const post = (m: WorkerResponse) => ctx.postMessage(m);
 	try {
-		post({ type: 'progress', id, stage: 'reading', fraction: 0 });
-		const bytes = new Uint8Array(await file.arrayBuffer());
-		let last = 0;
-		const result = loadFile(bytes, {
-			fileName: file.name,
-			delimiter: options.delimiter,
-			hasHeader: options.hasHeader,
-			sheet: options.sheet,
-			hints: hintsForLocale(options.locale),
-			onProgress: (stage, fraction) => {
-				const now = performance.now();
-				if (fraction === 0 || fraction === 1 || now - last > 100) {
-					last = now;
-					post({ type: 'progress', id, stage, fraction });
+		switch (msg.type) {
+			case 'load': {
+				const { file, options } = msg;
+				let last = 0;
+				const result = await loadBlob(file, {
+					fileName: file.name,
+					delimiter: options.delimiter,
+					hasHeader: options.hasHeader,
+					sheet: options.sheet,
+					budget: options.budget,
+					hints: hintsForLocale(options.locale),
+					onProgress: ({ stage, fraction, estimateMs }) => {
+						const now = performance.now();
+						// throttle: at most ~10 updates a second, but always the first/last of a stage
+						if (fraction === null || fraction === 0 || fraction === 1 || now - last > 100) {
+							last = now;
+							post({ type: 'progress', id: msg.id, stage, fraction, estimateMs });
+						}
+					},
+				});
+				if (result.kind === 'choose-sheet') {
+					post({ type: 'sheets', id: msg.id, sheets: result.sheets });
+					return;
 				}
-			},
-		});
-		if (result.kind === 'choose-sheet') post({ type: 'sheets', id, sheets: result.sheets });
-		else post({ type: 'done', id, table: result.table });
+				setTable(result.table);
+				post(loaded(msg.id));
+				return;
+			}
+			case 'prepare': {
+				const t = sampled(msg.sampleRows);
+				post({ type: 'prepared', id: msg.id, result: fitForDisplay(prepareChart(t, msg.spec), msg.spec, t.rowCount) });
+				return;
+			}
+			case 'prepareMany': {
+				const t = sampled(msg.sampleRows);
+				post({ type: 'preparedMany', id: msg.id, results: msg.specs.map((s) => fitForDisplay(prepareChart(t, s), s, t.rowCount)) });
+				return;
+			}
+			case 'setColumn': {
+				if (!table) throw new Error('No table loaded');
+				const t = table;
+				setTable({
+					...t,
+					columns: t.columns.map((c) => (c.key !== msg.key ? c : applySettings(c, msg.patch === 'reset' ? defaultSettings(c.profile) : msg.patch))),
+				});
+				post(loaded(msg.id));
+				return;
+			}
+		}
 	} catch (err) {
-		post({ type: 'error', id, error: toLoadErrorInfo(err) });
+		post({ type: 'error', id: msg.id, error: toLoadErrorInfo(err) });
 	}
 };

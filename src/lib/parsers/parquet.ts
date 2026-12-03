@@ -72,74 +72,80 @@ function isoOf(d: Date): string {
 
 const jsonSafe = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === 'bigint' ? Number(x) : x instanceof Date ? isoOf(x) : x));
 
-/** One column being assembled: numeric until a non-number appears, then text. */
-class ColumnAcc {
-	private nums: Float64Array | null;
-	private text: RawColumnBuilder | null = null;
-	private filled = 0;
+/**
+ * One column being assembled. Chunks may arrive in any order (hyparquet reads row
+ * groups concurrently when the file is read asynchronously), so they are stored
+ * by position and assembled in row order at the end. The column is numeric unless
+ * a value that is not a number (or not exactly representable) appears.
+ */
+export class ColumnAcc {
+	private chunks: { rowStart: number; data: ArrayLike<unknown> }[] = [];
+	private received = 0;
 	bigIntText = false;
 
-	constructor(private readonly rows: number) {
-		this.nums = new Float64Array(rows).fill(NaN);
-	}
-
-	private toText() {
-		const b = new RawColumnBuilder();
-		const nums = this.nums!;
-		for (let i = 0; i < this.filled; i++) b.push(Number.isNaN(nums[i]) ? '' : String(nums[i]));
-		this.text = b;
-		this.nums = null;
-	}
-
 	put(rowStart: number, data: ArrayLike<unknown>) {
-		if (rowStart !== this.filled) throw new Error(`column chunks out of order (${rowStart} after ${this.filled})`);
-		for (let i = 0; i < data.length; i++) {
-			const v = data[i];
-			if (this.nums) {
-				if (v === null || v === undefined) {
-					this.nums[this.filled++] = NaN;
-					continue;
-				}
-				if (typeof v === 'number') {
-					this.nums[this.filled++] = v;
-					continue;
-				}
-				if (typeof v === 'bigint') {
-					const n = Number(v);
-					if (Number.isSafeInteger(n)) {
-						this.nums[this.filled++] = n;
-						continue;
-					}
-					// Too large to hold exactly as a number (e.g. 64-bit IDs): keep the exact digits as text.
-					this.bigIntText = true;
-				}
-				this.toText();
-			}
-			const s =
-				v === null || v === undefined
-					? ''
-					: typeof v === 'string'
-						? v
-						: v instanceof Date
-							? isoOf(v)
-							: typeof v === 'boolean'
-								? v
-									? 'true'
-									: 'false'
-								: typeof v === 'number' || typeof v === 'bigint'
-									? String(v)
-									: v instanceof Uint8Array
-										? `(${v.length} bytes)`
-										: jsonSafe(v);
-			this.text!.push(s);
-			this.filled++;
-		}
+		this.chunks.push({ rowStart, data });
+		this.received += data.length;
 	}
 
-	build(): RawColumn {
-		if (this.nums) return new NumberRaw(this.filled === this.rows ? this.nums : this.nums.slice(0, this.filled));
-		return this.text!.build();
+	/** Rows received so far (counted across chunks). */
+	get count() {
+		return this.received;
 	}
+
+	private numeric(): boolean {
+		for (const { data } of this.chunks) {
+			for (let i = 0; i < data.length; i++) {
+				const v = data[i];
+				if (v === null || v === undefined || typeof v === 'number') continue;
+				if (typeof v === 'bigint') {
+					if (Number.isSafeInteger(Number(v))) continue;
+					this.bigIntText = true; // e.g. 64-bit IDs: keep the exact digits as text
+				}
+				return false;
+			}
+		}
+		return true;
+	}
+
+	build(rows: number): RawColumn {
+		const ordered = [...this.chunks].sort((a, b) => a.rowStart - b.rowStart);
+		this.chunks = [];
+		if (this.numericOf(ordered)) {
+			const nums = new Float64Array(rows).fill(NaN);
+			for (const { rowStart, data } of ordered) {
+				for (let i = 0; i < data.length; i++) {
+					const v = data[i];
+					nums[rowStart + i] = v === null || v === undefined ? NaN : Number(v as number | bigint);
+				}
+			}
+			return new NumberRaw(nums);
+		}
+		const b = new RawColumnBuilder();
+		for (const { rowStart, data } of ordered) {
+			b.padTo(rowStart);
+			for (let i = 0; i < data.length; i++) b.push(cellText(data[i]));
+		}
+		b.padTo(rows);
+		return b.build();
+	}
+
+	private numericOf(ordered: { rowStart: number; data: ArrayLike<unknown> }[]): boolean {
+		this.chunks = ordered;
+		const r = this.numeric();
+		this.chunks = [];
+		return r;
+	}
+}
+
+function cellText(v: unknown): string {
+	if (v === null || v === undefined) return '';
+	if (typeof v === 'string') return v;
+	if (v instanceof Date) return isoOf(v);
+	if (typeof v === 'boolean') return v ? 'true' : 'false';
+	if (typeof v === 'number' || typeof v === 'bigint') return String(v);
+	if (v instanceof Uint8Array) return `(${v.length} bytes)`;
+	return jsonSafe(v);
 }
 
 export async function parseParquet(file: AsyncBuffer, opts: ParquetOptions): Promise<RawTable> {
@@ -149,7 +155,7 @@ export async function parseParquet(file: AsyncBuffer, opts: ParquetOptions): Pro
 	}
 	const { parquetRead } = await import('hyparquet');
 	const { compressors } = await import('hyparquet-compressors');
-	const accs = new Map(info.columns.map((c) => [c, new ColumnAcc(info.rows)]));
+	const accs = new Map(info.columns.map((c) => [c, new ColumnAcc()]));
 	const totalCells = info.rows * info.columns.length;
 	let doneCells = 0;
 	try {
@@ -166,6 +172,19 @@ export async function parseParquet(file: AsyncBuffer, opts: ParquetOptions): Pro
 		if (e instanceof RangeError) throw e;
 		throw unreadable(e);
 	}
+	// Integrity: every column must have every row the footer promised.
+	const short = info.columns.filter((c) => accs.get(c)!.count !== info.rows);
+	if (short.length) {
+		throw new TableLoadError(
+			'This Parquet file could not be read completely',
+			`The file says it has ${info.rows.toLocaleString('en-US')} rows, but only part of it could be read (${short
+				.map((c) => `"${c}": ${accs.get(c)!.count.toLocaleString('en-US')}`)
+				.join(', ')}).`,
+			'The file may be damaged, or use a layout this reader does not support. Export it again, or save it as CSV.',
+			'parquet-incomplete',
+		);
+	}
+	const columns = info.columns.map((c) => accs.get(c)!.build(info.rows));
 	const warnings: TableWarning[] = [];
 	const big = info.columns.filter((c) => accs.get(c)!.bigIntText);
 	if (big.length) {
@@ -177,7 +196,7 @@ export async function parseParquet(file: AsyncBuffer, opts: ParquetOptions): Pro
 	opts.onProgress?.(1);
 	return {
 		headers: info.columns,
-		columns: info.columns.map((c) => accs.get(c)!.build()),
+		columns,
 		warnings,
 		source: {
 			fileName: opts.fileName,

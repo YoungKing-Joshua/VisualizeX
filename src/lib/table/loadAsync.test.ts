@@ -38,6 +38,19 @@ describe('Parquet', () => {
 		expect(t.columns.find((c) => c.name === 'humidity')!.profile.missing).toBe(50);
 		expect(t.warnings.map((w) => w.code)).toContain('parquet-bigint');
 	});
+	it('column chunks that arrive out of order are assembled in row order', async () => {
+		const { ColumnAcc } = await import('@/lib/parsers/parquet');
+		const acc = new ColumnAcc();
+		acc.put(4, [5, 6]);
+		acc.put(0, [1, 2]);
+		acc.put(2, [3, null]);
+		expect(acc.count).toBe(6);
+		expect(rawToArray(acc.build(6))).toEqual(['1', '2', '3', '', '5', '6']);
+		const text = new ColumnAcc();
+		text.put(2, ['c']);
+		text.put(0, ['a', 'b']);
+		expect(rawToArray(text.build(3))).toEqual(['a', 'b', 'c']);
+	});
 	it('damaged and fake Parquet files fail clearly', async () => {
 		expect(await errorCode(load(fixture('parquet', '71-truncated.parquet'), '71-truncated.parquet'))).toBe('parquet-unreadable');
 		expect(await errorCode(load(fixture('parquet', '72-not-parquet.parquet'), '72-not-parquet.parquet'))).toBe('parquet-unreadable');

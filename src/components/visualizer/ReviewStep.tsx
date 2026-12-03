@@ -2,20 +2,22 @@
 
 import { Tabs } from 'radix-ui';
 import { useMemo } from 'react';
+import type { DisplayPrepared } from '@/lib/charts/display';
 import type { ChartSpec } from '@/lib/charts/spec';
 import type { Suggestion } from '@/lib/charts/suggest';
-import type { ColumnSettings, Table } from '@/lib/table/types';
+import type { ColumnSettings, TableMeta } from '@/lib/table/types';
 import { ColumnCard, columnHasProblem } from './ColumnCard';
 import { RowsPreview } from './RowsPreview';
 import { SuggestionPreview } from './SuggestionPreview';
-import { sampleTable } from '@/lib/table/sample';
 
 /** Previews use at most this many rows so they stay fast on large files. */
 export const PREVIEW_ROW_LIMIT = 2000;
 
 interface Props {
-	table: Table;
+	table: TableMeta;
 	suggestions: Suggestion[];
+	/** Thumbnail data from the worker (null while it is being prepared). */
+	thumbnails: DisplayPrepared[] | null;
 	onColumnChange: (key: string, patch: Partial<ColumnSettings> | 'reset') => void;
 	onPick: (spec: ChartSpec) => void;
 	onContinue: () => void;
@@ -24,13 +26,13 @@ interface Props {
 const tabCls =
 	'border-b-2 border-transparent px-3 py-2 text-sm font-semibold text-muted data-[state=active]:border-teal-strong data-[state=active]:text-brand-dark hover:text-brand-dark';
 
-export function ReviewStep({ table, suggestions, onColumnChange, onPick, onContinue }: Props) {
+export function ReviewStep({ table, suggestions, thumbnails, onColumnChange, onPick, onContinue }: Props) {
 	const ordered = useMemo(() => {
 		const withIdx = table.columns.map((c, i) => ({ c, i, p: columnHasProblem(c) ? 0 : 1 }));
 		return withIdx.sort((a, b) => a.p - b.p || a.i - b.i).map((x) => x.c);
 	}, [table]);
 	const problems = ordered.filter(columnHasProblem).length;
-	const preview = useMemo(() => sampleTable(table, PREVIEW_ROW_LIMIT), [table]);
+	const sampled = table.rowCount > PREVIEW_ROW_LIMIT;
 
 	return (
 		<div className="grid gap-6">
@@ -76,7 +78,7 @@ export function ReviewStep({ table, suggestions, onColumnChange, onPick, onConti
 					</h2>
 					<p className="text-sm text-muted">
 						You can change everything on the next screen.
-						{preview.sampled && ` Previews use ${PREVIEW_ROW_LIMIT.toLocaleString('en-US')} sampled rows; the full chart uses all ${table.rowCount.toLocaleString('en-US')}.`}
+						{sampled && ` Previews use ${PREVIEW_ROW_LIMIT.toLocaleString('en-US')} sampled rows; the full chart uses all ${table.rowCount.toLocaleString('en-US')}.`}
 					</p>
 				</div>
 				{suggestions.length === 0 ? (
@@ -87,7 +89,7 @@ export function ReviewStep({ table, suggestions, onColumnChange, onPick, onConti
 				) : (
 					<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 						{suggestions.map((s, i) => (
-							<SuggestionPreview key={i} suggestion={s} previewTable={preview.table} onPick={() => onPick(s.spec)} primary={i === 0} />
+							<SuggestionPreview key={i} suggestion={s} result={thumbnails?.[i]} onPick={() => onPick(s.spec)} primary={i === 0} />
 						))}
 					</div>
 				)}

@@ -44,7 +44,7 @@ const JSON_STRING_LIMIT = 400 * 1024 * 1024;
  * Measured SheetJS throughput on sheet XML (bytes per ms) on the reference laptop
  * (docs/decisions.md). Used only to show an estimate while Excel parsing runs.
  */
-export const EXCEL_XML_BYTES_PER_MS = 18_000;
+export const EXCEL_XML_BYTES_PER_MS = 2_300; // 40 MB of sheet XML parsed in ~17.7 s
 
 async function readAll(blob: Blob): Promise<Uint8Array> {
 	return new Uint8Array(await blob.arrayBuffer());

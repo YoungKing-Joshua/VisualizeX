@@ -53,13 +53,22 @@ export function estimatePeakBytes(kind: LoadKind, fileBytes: number, extra: { un
 	}
 }
 
-/** Measured peak/size ratios (see docs/decisions.md). */
+/**
+ * Peak/size ratios measured with scripts/bench (peak process memory while loading,
+ * minus the fixed overhead added in estimatePeakBytes), rounded up for safety.
+ * See docs/decisions.md, "Phase 4 benchmarks".
+ *   csv: 46 MB -> +202 MB, 16 MB -> +124 MB      => ~5x
+ *   ndjson / streamed JSON array: 118 MB -> +234 MB => ~2.5x
+ *   excel: 40 MB of sheet XML -> +363 MB         => ~8x unpacked
+ *   parquet: 7M cells -> +301 MB                 => ~45 bytes per cell
+ *   json (whole document): not measured at scale; JSON.parse object graphs are ~5-6x.
+ */
 export const PEAK_RATIO = {
-	csv: 4,
-	ndjson: 3,
+	csv: 5,
+	ndjson: 2.5,
 	json: 6,
-	excelUnpacked: 3,
-	parquetCell: 60,
+	excelUnpacked: 8,
+	parquetCell: 45,
 };
 
 const SUGGESTION: Record<LoadKind, string> = {

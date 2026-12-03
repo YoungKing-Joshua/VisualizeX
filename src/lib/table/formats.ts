@@ -12,7 +12,8 @@ export const ACCEPTED_EXTENSIONS = [
 	'.json',
 	'.ndjson',
 	'.jsonl',
+	'.parquet',
 ];
 
 /** Short description for the upload screen. */
-export const ACCEPTED_SUMMARY = 'CSV or TSV, Excel (.xlsx, .xls), OpenDocument (.ods) or JSON';
+export const ACCEPTED_SUMMARY = 'CSV or TSV, Excel (.xlsx, .xls), OpenDocument (.ods), JSON or Parquet';

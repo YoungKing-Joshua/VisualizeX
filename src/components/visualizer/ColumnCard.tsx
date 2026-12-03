@@ -1,6 +1,6 @@
 'use client';
 
-import { COLUMN_TYPE_LABELS, COLUMN_TYPES, type Column, type ColumnSettings, type ColumnType } from '@/lib/table/types';
+import { COLUMN_TYPE_LABELS, COLUMN_TYPES, type ColumnMeta as Column, type ColumnSettings, type ColumnType } from '@/lib/table/types';
 import { TYPE_BADGE, WarnIcon } from './icons';
 
 const TYPE_HELP: Record<ColumnType, string> = {

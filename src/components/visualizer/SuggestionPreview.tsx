@@ -2,11 +2,10 @@
 
 import { useMemo } from 'react';
 import { EChart } from '@/components/charts/EChart';
+import type { DisplayPrepared } from '@/lib/charts/display';
 import { buildOption } from '@/lib/charts/option';
-import { prepareChart } from '@/lib/charts/prepare';
 import { CHARTS } from '@/lib/charts/spec';
 import type { Suggestion } from '@/lib/charts/suggest';
-import type { Table } from '@/lib/table/types';
 import { KIND_ICONS } from './icons';
 
 /** Strip an option down to a thumbnail: no interaction, axis names, legends or animation. */
@@ -29,17 +28,14 @@ function thumbnail(option: Record<string, unknown>): Record<string, unknown> {
 
 interface Props {
 	suggestion: Suggestion;
-	/** Sampled table for fast previews. */
-	previewTable: Table;
+	/** Thumbnail chart data prepared by the worker from sampled rows (undefined while loading). */
+	result: DisplayPrepared | undefined;
 	onPick: () => void;
 	primary?: boolean;
 }
 
-export function SuggestionPreview({ suggestion, previewTable, onPick, primary }: Props) {
-	const option = useMemo(() => {
-		const r = prepareChart(previewTable, suggestion.spec);
-		return r.ok ? thumbnail(buildOption(r.data)) : null;
-	}, [previewTable, suggestion]);
+export function SuggestionPreview({ suggestion, result, onPick, primary }: Props) {
+	const option = useMemo(() => (result?.ok ? thumbnail(buildOption(result.data)) : null), [result]);
 	const Icon = KIND_ICONS[suggestion.spec.kind];
 	return (
 		<button

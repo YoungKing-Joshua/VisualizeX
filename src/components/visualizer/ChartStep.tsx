@@ -4,9 +4,10 @@ import { Dialog, Tabs } from 'radix-ui';
 import { useMemo, useState } from 'react';
 import { EChart } from '@/components/charts/EChart';
 import { buildOption } from '@/lib/charts/option';
-import type { Prepared } from '@/lib/charts/prepare';
+import type { DisplayPrepared } from '@/lib/charts/display';
 import type { ChartSpec } from '@/lib/charts/spec';
-import type { Table } from '@/lib/table/types';
+import type { LoadErrorInfo } from '@/lib/table/errors';
+import type { TableMeta as Table } from '@/lib/table/types';
 import { ControlsPanel } from './ControlsPanel';
 import { ExportMenu } from './ExportMenu';
 import { ErrorIcon, SlidersIcon, WarnIcon } from './icons';
@@ -15,7 +16,12 @@ import { chartDataTable, chartSummary, toCsv } from './lib/chartData';
 interface Props {
 	table: Table;
 	spec: ChartSpec;
-	prepared: Prepared;
+	/** Chart data from the worker; null until the first chart is ready. */
+	prepared: DisplayPrepared | null;
+	/** A newer chart is being prepared (the previous one stays on screen meanwhile). */
+	updating: boolean;
+	/** The worker could not prepare the chart (e.g. it stopped). */
+	error: LoadErrorInfo | null;
 	autoTitle: string;
 	customTitle: string;
 	onTitle: (t: string) => void;
@@ -27,15 +33,21 @@ const tabCls =
 	'border-b-2 border-transparent px-3 py-2 text-sm font-semibold text-muted data-[state=active]:border-teal-strong data-[state=active]:text-brand-dark hover:text-brand-dark';
 const TABLE_ROW_LIMIT = 500;
 
-export function ChartStep({ table, spec, prepared, autoTitle, customTitle, onTitle, onSpec, onReviewColumns }: Props) {
+export function ChartStep({ table, spec, prepared, updating, error, autoTitle, customTitle, onTitle, onSpec, onReviewColumns }: Props) {
 	const [sheetOpen, setSheetOpen] = useState(false);
 	const title = customTitle.trim() || autoTitle;
 
-	const option = useMemo(() => (prepared.ok ? buildOption(prepared.data) : null), [prepared]);
+	const option = useMemo(() => (prepared?.ok ? buildOption(prepared.data) : null), [prepared]);
 	const screenOption = useMemo(() => (option ? { ...option, toolbox: { show: false } } : null), [option]);
-	const dataTable = useMemo(() => (prepared.ok ? chartDataTable(prepared.data) : null), [prepared]);
+	const dataTable = useMemo(() => (prepared?.ok ? chartDataTable(prepared.data) : null), [prepared]);
 	const csv = useMemo(() => (dataTable ? toCsv(dataTable) : null), [dataTable]);
-	const summary = prepared.ok ? chartSummary(title, prepared.data) : `${title}: this chart can't be drawn yet.`;
+	const display = prepared?.ok ? prepared.display : null;
+	const reduced = display && (display.kind === 'sampled' || display.kind === 'simplified');
+	const summary = !prepared
+		? `${title}: preparing the chart.`
+		: prepared.ok
+			? `${chartSummary(title, prepared.data)}${display && display.kind !== 'all' ? ` ${display.message}` : ''}`
+			: `${title}: this chart can't be drawn yet.`;
 
 	const controls = (prefix: string) => (
 		<ControlsPanel table={table} spec={spec} onChange={onSpec} title={customTitle} autoTitle={autoTitle} onTitle={onTitle} idPrefix={prefix} />
@@ -75,12 +87,41 @@ export function ChartStep({ table, spec, prepared, autoTitle, customTitle, onTit
 					</div>
 				</div>
 
+				{/* what the chart shows: a summary, a sample, or a simplified line (said plainly) */}
+				{display && display.kind !== 'all' && (
+					<p className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-ink" data-testid="chart-display" data-kind={display.kind}>
+						<span
+							className={`rounded px-1.5 py-0.5 text-xs font-bold ${reduced ? 'bg-warn-wash text-warn ring-1 ring-warn-line' : 'bg-teal-wash text-brand-dark'}`}
+						>
+							{display.label}
+						</span>
+						<span className="text-muted">{display.message}</span>
+					</p>
+				)}
+				{updating && prepared && (
+					<p className="mt-1 text-xs text-muted" role="status" data-testid="chart-updating">
+						Updating the chart…
+					</p>
+				)}
+
 				{/* spoken summary of the current chart */}
 				<p className="sr-only" aria-live="polite" data-testid="chart-summary">
 					{summary}
 				</p>
 
-				{prepared.warnings.length > 0 && (
+				{error && (
+					<div className="mt-4 rounded-xl border border-danger-line bg-danger-wash p-5" role="alert" data-testid="chart-worker-error">
+						<h3 className="font-bold text-ink">{error.title}</h3>
+						<p className="mt-1 text-sm text-ink">{error.message}</p>
+						{error.hint && <p className="mt-1 text-sm text-ink">{error.hint}</p>}
+					</div>
+				)}
+
+				{!prepared ? (
+					<div className="mt-3 h-[360px] w-full animate-pulse rounded-lg bg-canvas motion-reduce:animate-none sm:h-[460px]" role="status" aria-label="Preparing the chart" data-testid="chart-pending" />
+				) : null}
+
+				{prepared && prepared.warnings.length > 0 && (
 					<ul className="mt-3 space-y-2 text-sm" data-testid="chart-warnings">
 						{prepared.warnings.map((w, i) => (
 							<li key={i} className="flex gap-2 rounded-lg border border-warn-line bg-warn-wash px-3 py-2">
@@ -93,7 +134,7 @@ export function ChartStep({ table, spec, prepared, autoTitle, customTitle, onTit
 					</ul>
 				)}
 
-				{!prepared.ok ? (
+				{!prepared ? null : !prepared.ok ? (
 					<div className="mt-4 rounded-xl border border-danger-line bg-danger-wash p-5" role="alert" data-testid="chart-error">
 						<div className="flex gap-3">
 							<ErrorIcon className="mt-0.5 shrink-0 text-danger" />
@@ -132,6 +173,12 @@ export function ChartStep({ table, spec, prepared, autoTitle, customTitle, onTit
 							<EChart option={screenOption} className="mt-3 h-[360px] w-full sm:h-[460px]" ariaLabel={`${summary} Exact values are in the Data table tab.`} testId="chart" />
 						</Tabs.Content>
 						<Tabs.Content value="data" data-testid="chart-data-table">
+							{reduced && (
+								<p className="mt-3 text-xs text-muted">
+									This table (and the chart data CSV) lists the {display!.pointsShown.toLocaleString('en-US')} points drawn, not all{' '}
+									{display!.pointsTotal.toLocaleString('en-US')}.
+								</p>
+							)}
 							{dataTable && (
 								<div className="mt-3 max-h-[460px] overflow-auto rounded-lg border border-line" tabIndex={0} aria-label="Chart data, scrollable">
 									<table className="tabular w-full border-collapse text-sm">
@@ -174,7 +221,7 @@ export function ChartStep({ table, spec, prepared, autoTitle, customTitle, onTit
 					</Tabs.Root>
 				)}
 
-				{prepared.ok && prepared.notes.length > 0 && (
+				{prepared?.ok && prepared.notes.length > 0 && (
 					<ul className="mt-3 list-disc space-y-0.5 pl-5 text-xs text-muted" data-testid="chart-notes">
 						{prepared.notes.map((n, i) => (
 							<li key={i}>{n}</li>

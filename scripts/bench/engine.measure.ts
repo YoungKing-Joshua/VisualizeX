@@ -90,6 +90,67 @@ it('stream', async () => {
 	log(`stream ${FILE} (${mb(size)}): parse ${Math.round(t1 - t0)} ms + profile ${Math.round(t2 - t1)} ms = ${Math.round(t2 - t0)} ms; peak heap ~${mb(peak)}; retained ${mb(heap() - before)} (${table.rowCount} rows)`);
 });
 
+it('parquet-order', async () => {
+	// How hyparquet delivers chunks: order and coverage per column.
+	const { parquetRead } = await import('hyparquet');
+	const { compressors } = await import('hyparquet-compressors');
+	const buf = readFileSync(process.env.BENCH_PARQUET ?? 'test-data/generated/big-1m.parquet');
+	const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+	const seen: string[] = [];
+	await parquetRead({
+		file: ab,
+		compressors,
+		onChunk: ({ columnName, rowStart, rowEnd, columnData }) => {
+			if (columnName === 'reading') seen.push(`${rowStart}-${rowEnd}(${columnData.length})`);
+		},
+	});
+	log('reading chunks:', seen.join(' '));
+	const { parseParquet, bytesAsyncBuffer, blobAsyncBuffer } = await import('@/lib/parsers/parquet');
+	const raw = await parseParquet(bytesAsyncBuffer(new Uint8Array(buf)), { fileName: 'x', bytes: buf.length });
+	log('parseParquet rows (in-memory buffer):', raw.columns![0].length);
+	const order: string[] = [];
+	await parquetRead({
+		file: blobAsyncBuffer(new Blob([buf])),
+		compressors,
+		onChunk: ({ columnName, rowStart }) => {
+			if (columnName === 'reading') order.push(String(rowStart));
+		},
+	});
+	log('chunk order via Blob slices:', order.join(' '));
+	try {
+		const raw2 = await parseParquet(blobAsyncBuffer(new Blob([buf])), { fileName: 'x', bytes: buf.length });
+		log('parseParquet rows (Blob):', raw2.columns![0].length);
+	} catch (e) {
+		log('parseParquet (Blob) failed:', (e as Error).message);
+	}
+});
+
+it('peak', async () => {
+	// Peak process memory to load BENCH_FILE through the worker's loader (run one file per process).
+	const { loadBlob } = await import('@/lib/table/loadAsync');
+	const { openAsBlob } = await import('node:fs');
+	gc();
+	const rss0 = process.resourceUsage().maxRSS * 1024;
+	const blob = await openAsBlob(FILE); // disk-backed, like a browser File
+	const t0 = performance.now();
+	let parseEnd = 0;
+	const r = await loadBlob(blob, {
+		fileName: FILE,
+		hints: { dateOrder: 'dmy' },
+		onProgress: (p) => {
+			if (p.stage === 'profiling' && p.fraction === 0) parseEnd = performance.now();
+		},
+	});
+	const t1 = performance.now();
+	const peak = process.resourceUsage().maxRSS * 1024 - rss0;
+	gc();
+	const m = process.memoryUsage();
+	const rows = r.kind === 'table' ? r.table.rowCount : 0;
+	log(
+		`PEAK ${FILE} size=${mb(statSync(FILE).size)} rows=${rows} parse=${Math.round(parseEnd - t0)}ms profile=${Math.round(t1 - parseEnd)}ms total=${Math.round(t1 - t0)}ms peakRSS+=${mb(peak)} heldAfterGC=${mb(m.heapUsed + m.arrayBuffers)}`,
+	);
+});
+
 it('memory', () => {
 	// Where does a large Table's memory go, and what would compact storage save?
 	const base = heap();

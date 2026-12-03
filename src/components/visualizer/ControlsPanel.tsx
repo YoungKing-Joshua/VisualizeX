@@ -1,6 +1,6 @@
 'use client';
 
-import { COLUMN_TYPE_LABELS, type Table } from '@/lib/table/types';
+import { COLUMN_TYPE_LABELS, type TableMeta as Table } from '@/lib/table/types';
 import { AGG_LABELS, CHARTS, columnFits, findColumn, TIME_UNIT_LABELS, type Aggregation, type ChartKind, type ChartSpec, type RoleDef, type TimeUnit } from '@/lib/charts/spec';
 import { specForKind } from '@/lib/charts/suggest';
 import { KIND_ICONS } from './icons';

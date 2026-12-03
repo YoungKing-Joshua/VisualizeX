@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project=desktop --project=mobile",
+    "test:scale": "playwright test --project=scale --workers=1",
+    "bench": "vitest run -c vitest.bench.config.mts",
     "fixtures": "node scripts/make-fixtures.mjs"
   },
   "dependencies": {
