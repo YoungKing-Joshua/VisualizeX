@@ -4,8 +4,76 @@
 - [ ] **Validate against the owner's real files in `/test-data`.** Both test suites pick them up automatically.
   Failures come back as a fix round on the data engine (`src/lib`: parsers, profile, table, charts), which stays
   separate from the UI (`src/components`, `src/app`).
+- [ ] **Check large files on a real mid-range phone.** No phone was available. The phone size limits in
+  `docs/decisions.md` are derived from the memory-budget formula, not measured.
 
-## Phase 3: More formats (built; waiting for owner review)
+## Phase 4: Scale (built; waiting for owner review)
+
+Benchmarks, size limits and the reasoning behind each choice are in `docs/decisions.md` (the "Phase 4" sections).
+
+### Done
+- **Measured, then chose the lighter engine over DuckDB-WASM.** DuckDB needs a 4.9–7.3 MB download, 4.6 s to start
+  and memory it never gives back, and skips our type detection. Plain JavaScript over typed arrays matched or beat it
+  on the chart queries.
+- **Table memory redesigned:**
+  - the original text is kept compactly (dictionary codes / UTF-8 bytes / numbers), still allowing any column to be
+    re-typed;
+  - category values are stored as codes;
+  - 1M rows × 7 columns: 318 MB → ~120 MB.
+- **The table stays in the worker.** The page gets column descriptions, 100 preview rows and chart-ready results. The
+  2.8 s / 136 MB copy to the page is gone.
+- **Streaming readers:**
+  - CSV is read from disk 4 MB at a time, decoded incrementally and fed to Papa Parse's stream interface. Peak while
+    parsing is ~62 MB for 1M rows. Tested equal to the in-memory reader at 7-byte chunks.
+  - JSON top-level arrays and JSON Lines stream record by record.
+  - Parquet is read column chunk by column chunk with `hyparquet`.
+- **Parquet support** (`src/lib/parsers/parquet.ts`):
+  - typed number columns;
+  - timestamps read as dates;
+  - 64-bit IDs kept exact as text;
+  - an integrity check that every row arrived;
+  - clear errors for damaged or fake files.
+- **Faster engine:**
+  - fast paths for plain numbers and ISO dates (proven identical to the general parsers);
+  - repeating values parsed once;
+  - typed-array sorts;
+  - integer date bucketing.
+  - 1M-row CSV load: 23.7 s → ~8 s (Node). Slowest chart on 1M rows: 1.5 s → 0.43 s.
+- **Memory check before reading:** a file whose estimated peak exceeds the device's budget is refused in under a
+  second. The message gives the sizes and what to do; nothing is read, so nothing crashes.
+- **Honest progress:**
+  - CSV/JSON/Parquet report real progress by bytes or cells read, and profiling reports per column.
+  - Excel parsing (one synchronous SheetJS call) shows an indeterminate bar with elapsed time and a labelled
+    estimate. No invented percentage.
+- **Large-data charts:**
+  - LTTB simplification above 2,000 points per line;
+  - a fixed random sample above 20,000 scatter points;
+  - every chart says plainly whether it is a Summary, a Sample or Simplified;
+  - the data table / CSV say when they hold only the drawn points.
+- **Lazy loading kept:** SheetJS (790 KB), hyparquet (59 KB) and the engine load only inside the worker, and only for
+  the format being opened. Neither page loads them, nor ECharts' core, up front. Small files: 0.8–1.6 s from file to
+  drawn chart.
+- **Bug fixed:** histogram bin count (Freedman–Diaconis formula was inverted; large columns got 5 bins).
+- **Tests:**
+  - 321 unit tests (streaming equivalence, JSON streaming, Parquet, chunk order, memory check, display reduction);
+  - 69 browser tests;
+  - a separate large-file suite (`npm run test:scale`, which needs the generated files).
+
+### Known issues / limits
+- **Large loads are slow on modest hardware.** On the reference laptop (a 2016 i5 with little free RAM):
+  - 1M-row CSV ≈ 15 s in the browser; 3M rows ≈ 57 s;
+  - 200k-row Excel ≈ 18 s.
+  
+  Profiling after parsing is now as large a share as parsing itself.
+- **Excel stays the heaviest format** (≈8× the unpacked sheet in memory, ≈2.3 MB of XML per second). Very large
+  workbooks are better saved as CSV; the refusal message says so.
+- **The memory estimate is an estimate.** Ratios were measured on one synthetic table shape and rounded up. A file
+  with very different content (e.g. long unique text in every cell) could need more than estimated, and a worker
+  that runs out of memory takes the data with it. The page then says so and asks for a reload rather than freezing.
+- **Phone limits are derived, not measured** (see Pending).
+- **64-bit integers** in JSON (not Parquet) still lose precision in `JSON.parse`.
+
+## Phase 3: More formats (approved 2026-12-03)
 
 ### Done
 - **New parsers, all producing the same RawTable:**

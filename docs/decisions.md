@@ -56,9 +56,8 @@ heavily tested (`src/lib/profile`).
 
 Each column keeps its raw strings plus parsed values (`Float64Array` for number/date/boolean, `string | null` otherwise).
 Keeping raw strings makes type overrides instant without re-reading the file. **Cost:** memory is roughly the raw
-strings plus 8 bytes per numeric cell, and the whole table is structured-cloned from the worker. **Revisit in Phase 4**
-(as requested): candidates are keeping raw strings in the worker only, transferring typed arrays instead of cloning,
-and DuckDB-WASM for very large files.
+strings plus 8 bytes per numeric cell, and the whole table is structured-cloned from the worker. **Revisited in Phase
+4**: see "Phase 4 · Table memory" below.
 
 ## 2026-12-01 · Styling: Bootstrap 5 + ported legacy CSS (Phase 1; replaced in Phase 2)
 
@@ -126,15 +125,164 @@ Only plain JSON (`JSON.parse`) is used. There's no third-party parser to vet, an
 
 ## 2026-12-02 · Formats not added (recommendations for the owner)
 
-- **Parquet:** worth adding, in Phase 4. It's the format analysts increasingly get from data warehouses, and it's
-  columnar, which suits large data. Do it with DuckDB-WASM (which Phase 4 is likely to adopt for scale anyway) or
-  `hyparquet` (small, pure JS, actively maintained), so the decision can be made together.
+- **Parquet:** added in Phase 4 with `hyparquet` (see "Phase 4 · DuckDB-WASM vs a lighter engine").
 - **Google Sheets links:** not recommended for now. Fetching a sheet means the browser contacts Google on the user's
   behalf. It only works for sheets shared publicly or published to the web, private sheets need Google sign-in
   (OAuth), and it changes the "everything stays on your device" story, so it should be a product decision. Today,
   File → Download → CSV or .xlsx in Google Sheets works with VisualizeX.
 - **SPSS / Stata / SAS:** niche for this audience; they get a clear "export as CSV" message.
 - **XML (generic) / fixed-width text:** rare and ambiguous to tabulate; not worth the complexity now.
+
+## 2026-12-03 · Phase 4 · How it was measured
+
+- **Machine:** the reference laptop is an Intel Core i5-7200U (2 cores / 4 threads, 2016) with 7.8 GB RAM, of which
+  only 0.4–2 GB was free during the runs. Windows 10, Node 22.21, Chromium from Playwright 1.65. A deliberately
+  modest machine; the timings below are noisy (±30%) because other apps competed for memory.
+- **Files:** `node scripts/bench/make-big.mjs <rows> csv,ndjson,json,parquet` writes the same synthetic sensor table
+  (7 columns: ISO timestamp, 40 sensors, 5 regions, a decimal reading, an integer count, a status flag, a mostly-empty
+  note) in each format. Workbook: `node scripts/make-format-fixtures.mjs --large` (200k rows × 6 columns).
+- **Node numbers:** `npm run bench -- -t <name>` (see `scripts/bench/engine.measure.ts`). Peak memory is the growth in
+  peak resident memory of a fresh process while loading through the worker's loader (`loadBlob`), so it includes
+  every working buffer, not just the JS heap.
+- **Browser numbers:** `npm run test:scale` (`e2e/scale.spec.ts`) in Chromium. Each test logs its timings.
+
+## 2026-12-03 · Phase 4 · DuckDB-WASM vs a lighter engine (chose the lighter engine)
+
+Measured on the same 1M-row files (DuckDB-WASM 1.32.0, the latest stable; its npm `latest` tag points to a dev build):
+
+| | DuckDB-WASM | Our engine (+ hyparquet for Parquet) |
+|---|---|---|
+| Extra download before the first chart | 4.9 MB (brotli) / 7.3 MB (gzip) of WebAssembly | none for CSV; hyparquet 59 KB, only when a Parquet file is opened |
+| Start-up | 4.6 s to instantiate | none |
+| Load 1M-row CSV (46 MB) | 3.4 s, using **its own** type detection | 7.7 s, with our messy-data handling (currencies, decimal commas, title rows, …) |
+| Load 1M-row Parquet (7 MB) | 3.7 s (+4.6 s start-up) | 2.1 s (hyparquet) |
+| Memory after loading the CSV | +401 MB, and WebAssembly memory is never returned | 134 MB retained |
+| Sum by category / mean by 2 keys / median | 161 / 243 / 167 ms | 74 / 223 / 278 ms |
+| Group by day | 5,394 ms (time-zone-aware timestamps) | 113 ms |
+| Histogram | 102 ms | 431 ms |
+
+DuckDB's raw speed advantage is in loading, and it comes from skipping our type detection. Reading everything as text
+and casting it through our rules would give that back. For the chart queries we need, plain JavaScript over typed
+arrays is as fast or faster. **Decision:** no DuckDB. **Revisit** if users need joins, SQL, or tables far beyond 10M
+rows, where its compressed columnar storage would matter.
+
+## 2026-12-03 · Phase 4 · Table memory (the raw-strings-plus-values design, revisited)
+
+Measured on 1M rows × 7 columns:
+
+| Layout of the original text | Memory |
+|---|---|
+| Rows of strings straight from the parser (`string[][]`) | 317 MB |
+| One JS string per cell, column by column (Phase 1–3) | 218 MB |
+| Interned (repeated values share one string) | 130 MB |
+| **Dictionary codes for repeating columns + UTF-8 bytes for unique ones (chosen)** | **80 MB** |
+
+What changed (`src/lib/table/store.ts`):
+- The original text is still kept, so any column can be re-typed at any time, but compactly: `DictRaw` (Uint32 code per
+  row + the distinct strings) switches to `Utf8Raw` (one byte array + offsets) once a column is shown to be mostly
+  unique. Parquet number columns keep the numbers themselves (`NumberRaw`).
+- Category values are dictionary codes (`DictValues`). Text/ID values are read from the original text on demand
+  (`LazyValues`). Numbers and dates stay `Float64Array`.
+- Columns are filled while parsing (streaming), so the 317 MB row array never exists.
+- **The table stays in the worker.** The page receives only column descriptions with 100 preview rows, and
+  chart-ready results. The copy to the page (2.8 s / 136 MB for 1M rows before) no longer happens.
+
+Speed fixes found while measuring: plain numbers and ISO dates skip the general messy-format parsers (results are
+identical: equivalence tests over thousands of generated values). Repeating columns are parsed once per distinct
+value. Typed-array sorts replace comparator sorts for medians and histograms.
+
+**Bug found by the benchmarks:** the automatic histogram bin count (Freedman–Diaconis) multiplied by ∛n where it
+should divide, so large columns got the 5-bin minimum. Fixed, with a test.
+
+## 2026-12-03 · Phase 4 benchmarks
+
+**Before and after, 1M-row CSV (46 MB), Node:**
+
+| | Phase 3 | Phase 4 |
+|---|---|---|
+| Load (parse + profile) | 23.7 s (5.9 + 17.8) | 7.7–8.1 s |
+| Memory held by the table | 318 MB (incl. file bytes) | 116–134 MB |
+| Copy to the page | 2.8 s, 136 MB | none (stays in the worker) |
+| Peak while parsing | ≈ 317 MB rows + the whole file as one string | ≈ 62 MB above baseline (streamed) |
+
+**Per format: peak memory (whole process) and time, Node, one process per file:**
+
+| File | Size | Rows | Parse | Profile | Total | Peak memory | Held after |
+|---|---|---|---|---|---|---|---|
+| CSV | 16 MB | 500k | 3.1 s | 2.1 s | 5.2 s | +124 MB | 75 MB |
+| CSV | 46 MB | 1M | 4.3 s | 3.8 s | 8.1 s | +202 MB | 116 MB |
+| CSV | 137 MB | 3M | 12.8 s | 14.2 s | 27.0 s | +400 MB | 292 MB |
+| JSON Lines | 118 MB | 1M | 8.8 s | 3.7 s | 12.5 s | +234 MB | 117 MB |
+| JSON array (streamed) | 119 MB | 1M | 10.6 s | 5.5 s | 16.1 s | +163 MB | 119 MB |
+| Parquet | 7 MB | 1M | 3.5 s | 3.3 s | 6.8 s | +301 MB | 104 MB |
+| Parquet | 20 MB | 3M | 11.5 s | 10.1 s | 21.6 s | +741 MB | 256 MB |
+| Excel (.xlsx, 40 MB of sheet XML) | 16 MB | 200k | 17.7 s | 2.1 s | 19.8 s | +363 MB | 76 MB |
+
+**In the browser (Chromium, desktop):**
+
+| | Time |
+|---|---|
+| 180-row CSV, file picked → chart drawn | 0.8–1.6 s (median 1.5 s, clicks included) |
+| 1M-row CSV → ready to review | ≈15 s (the test's 19.7 s total minus its chart steps); longest pause of the page while loading: 66 ms |
+| 1M rows: first chart / scatter (sampled) / raw line (simplified) | 1.6 s / 1.2 s / 1.0 s |
+| 3M-row CSV → ready to review; first chart; histogram | 57 s; 1.7 s; 0.1 s |
+| 1M-row Parquet → ready to review | 9.5–16 s |
+| 1M-record JSON (119 MB) → ready to review | 22 s |
+| 200k-row workbook → ready to review | ~18 s (progress shown as "can't be measured" + estimate) |
+| File too big for the device → refusal shown | 0.6 s (nothing read) |
+
+## 2026-12-03 · Phase 4 · Practical size limits
+
+The memory check (`src/lib/table/budget.ts`) refuses a file before reading it when its **estimated peak** exceeds
+the device's **budget**:
+
+- **Estimated peak**, from the measured ratios above, rounded up for safety:
+  - CSV: 5 × file size;
+  - JSON Lines / streamed JSON arrays: 2.5 × file size;
+  - whole-document JSON (records nested in a wrapper object): 6 × file size;
+  - Excel: 8 × unpacked sheet XML, read from the zip directory before loading;
+  - Parquet: 45 bytes per cell, from the footer before loading;
+  - plus a fixed 40–60 MB.
+- **Budget:** the smaller of 70% of the browser's script memory limit (where reported) and 35% of device memory
+  (25% on phones). Without either figure, 2 GB on computers and 0.75 GB on phones.
+
+| Format | Desktop (≈2.8 GB budget: Chrome on an 8 GB+ machine) | Mid-range phone (≈1 GB budget: 4 GB RAM) |
+|---|---|---|
+| CSV | ≈550 MB file ≈ 12M rows of the 7-column test table (**tested: 3M rows, 57 s**) | ≈190 MB ≈ 4M rows |
+| JSON Lines / JSON array | ≈1.1 GB ≈ 9M records (**tested: 1M, 22 s**) | ≈380 MB ≈ 3M records |
+| JSON with records inside a wrapper object | ≈460 MB (browsers can't hold one string much above that) | ≈160 MB |
+| Parquet | ≈60M cells ≈ 8M rows × 7 (**tested: 3M rows in Node, 1M in the browser**) | ≈21M cells ≈ 3M rows × 7 |
+| Excel (.xlsx) | ≈340 MB of sheet XML ≈ 1.7M rows × 6, and at most 20M cells (**tested: 200k rows, ~18 s**) | ≈115 MB of sheet XML ≈ 570k rows × 6 |
+
+**What these limits are and aren't:**
+- Desktop limits beyond the tested sizes are **extrapolated** from the measured ratios. They are memory limits; at
+  those sizes loading takes minutes on a laptop like the reference one (CSV ≈ 9 s per million rows in Node and
+  ≈ 15–19 s in the browser; Excel ≈ 100 s per million rows).
+- **No phone was available to test on.** The phone column is derived from the budget formula for a 4 GB device and the
+  same ratios; it is not a measurement. Phone CPUs of the mid-range class are roughly comparable to the reference
+  laptop's, so similar or slower load times are likely. Validating on a real device is listed as pending in
+  `docs/progress.md`.
+- For Excel, **saving the sheet as CSV** is the practical route for anything over a few hundred thousand rows: CSV
+  streams at about 10× the speed and a fraction of the memory.
+
+## 2026-12-03 · Phase 4 · Large-data charts
+
+- Bar, pie and histogram charts are always summaries; lines that combine rows are summaries too. The chart says
+  "Summary of N rows: each bar is the sum for its group".
+- A line with more than 2,000 points per series is simplified with **LTTB** (keeps peaks, dips and trends): "Simplified
+  for display: 2,000 of 1,000,000 points are drawn…".
+- A scatter plot with more than 20,000 points shows a **fixed random sample** (same sample every time, each series
+  keeps its share): "Showing a random sample of 20,000 of 1,000,000 points…".
+- The Data table and chart-data CSV say when they hold only the drawn points.
+- All of this runs in the worker, so only the drawn points cross to the page.
+
+## 2026-12-03 · Phase 4 · Excel progress
+
+SheetJS parses a sheet in one synchronous call with no progress callback, and every way to get real progress (our
+own streaming XML reader) would mean replacing the library. Instead the loading screen says plainly that this step
+can't report progress. It shows the elapsed time and an **estimate**: the unpacked sheet size (read from the zip
+directory before parsing) divided by the measured 2.3 MB/s. It is labelled as typical for a laptop, longer on phones.
+There is no invented percentage.
 
 ## 2026-12-01 · Export
 

@@ -11,7 +11,7 @@ const STEPS = [
 	{
 		n: 1,
 		title: 'Upload',
-		body: 'Drop in a CSV, Excel, OpenDocument or JSON file. Messy is fine: currency symbols, European decimals, odd encodings, title rows above the header, merged cells and nested JSON are all handled.',
+		body: 'Drop in a CSV, Excel, OpenDocument, JSON or Parquet file. Messy is fine: currency symbols, European decimals, odd encodings, title rows above the header, merged cells and nested JSON are all handled.',
 	},
 	{
 		n: 2,
@@ -82,8 +82,9 @@ export default function AboutPage() {
 				<section aria-labelledby="status-h" className="prose-vx mt-12 max-w-3xl">
 					<h2 id="status-h">Where it&apos;s heading</h2>
 					<p>
-						VisualizeX is in active development. Today it reads CSV and other delimited text, Excel and OpenDocument workbooks (with a sheet picker) and
-						JSON. Next comes support for files with millions of rows.
+						VisualizeX is in active development. Today it reads CSV and other delimited text, Excel and OpenDocument workbooks (with a sheet picker),
+						JSON and Parquet, and handles files with millions of rows in the browser. Charts of large data say plainly when they show a summary or a
+						sample.
 					</p>
 					<p>
 						Want to hear when accounts open? <Link href="/signup/">Join the waitlist</Link>.

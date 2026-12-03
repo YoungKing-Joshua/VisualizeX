@@ -26,7 +26,7 @@ export default function TermsPage() {
 					<h2>What VisualizeX does</h2>
 					<ul>
 						<li>
-							It reads data files you open (currently CSV and other delimited text, Excel and OpenDocument spreadsheets, and JSON) and turns them into
+							It reads data files you open (currently CSV and other delimited text, Excel and OpenDocument spreadsheets, JSON and Parquet) and turns them into
 							charts. Macros in spreadsheets are never run.
 						</li>
 						<li>
