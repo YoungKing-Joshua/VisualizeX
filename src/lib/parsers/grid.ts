@@ -1,11 +1,18 @@
 /**
- * Shared "grid of cell strings -> RawTable body" stage, used by every format that
- * produces rows of cells (CSV/TSV, Excel/ODS sheets, JSON arrays of arrays).
+ * Shared "rows of cell strings -> compact columns" stage, used by every format that
+ * produces rows (CSV/TSV, Excel/ODS sheets, JSON arrays of arrays).
+ *
  * Handles blank rows, title lines above the header, footer notes, header detection,
  * a trailing Total row, ragged rows and empty columns.
+ *
+ * It works incrementally (GridBuilder) so large files stream straight into compact
+ * columns: the first rows are buffered to detect the layout, the last few are held
+ * back so footers and a Total row can still be dropped, and everything in between
+ * goes directly into the column stores. shapeGrid() is the same thing for an array.
  */
 
 import { TableLoadError } from '@/lib/table/errors';
+import { RawColumnBuilder, type RawColumn } from '@/lib/table/store';
 import type { TableWarning } from '@/lib/table/types';
 import { isMissing, parseDate, parseNumber } from '@/lib/profile/values';
 
@@ -20,7 +27,8 @@ export interface GridOptions {
 
 export interface ShapedGrid {
 	headers: string[];
-	rows: string[][];
+	columns: RawColumn[];
+	rowCount: number;
 	warnings: TableWarning[];
 	hasHeader: boolean;
 	/** Number of non-blank rows skipped above the header. */
@@ -64,160 +72,218 @@ export function firstRowIsData(first: string[], rest: string[][]): boolean {
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export function shapeGrid(rows: string[][], opts: GridOptions): ShapedGrid {
-	const warnings: TableWarning[] = [];
-	const { unit, container } = opts;
+/** Rows buffered to detect width, title lines and the header. */
+const DETECT_ROWS = 1000;
+/** Rows held back at the end for footer-note / Total-row detection. */
+const TAIL_ROWS = 6;
 
-	// Drop fully blank rows, remembering how many.
-	let blankRows = 0;
-	const nonBlank: string[][] = [];
-	for (const r of rows) {
-		if (nonEmptyCount(r) === 0) blankRows++;
-		else nonBlank.push(r);
-	}
-	if (nonBlank.length === 0) {
-		throw new TableLoadError(
-			`The ${container} is empty`,
-			`The ${container} only contains blank ${unit}s.`,
-			container === 'sheet' ? 'Pick another sheet, or check that the data was saved in this workbook.' : 'Check that you picked the right file.',
-			'empty-file',
-		);
-	}
+export class GridBuilder {
+	private readonly opts: GridOptions;
+	private blankRows = 0;
+	/** Non-blank rows seen before the layout is decided. */
+	private head: string[][] = [];
+	private decided = false;
+	// decided layout
+	private width = 0;
+	private start = 0;
+	private hasHeader = true;
+	private headers: string[] = [];
+	private cols = 0;
+	private builders: RawColumnBuilder[] = [];
+	private nonEmpty: number[] = [];
+	private tail: string[][] = [];
+	private committed = 0;
+	private short = 0;
+	private long = 0;
+	private longExamples: number[] = [];
+	private dataIndex = 0;
+	private readonly warnings: TableWarning[] = [];
 
-	// Typical row width from the first 1000 rows.
-	const probe = nonBlank.slice(0, 1000);
-	const width = mode(probe.map((r) => r.length)).value;
-
-	// Title / note lines above the header ("Sales report 2023", "Generated on ...").
-	let start = 0;
-	if (width >= 2) {
-		const needed = Math.max(2, Math.ceil(width * 0.5));
-		while (start < Math.min(nonBlank.length - 1, 30) && nonEmptyCount(nonBlank[start]) < needed) start++;
-		if (start >= 30 || start >= nonBlank.length - 1) start = 0;
-	}
-	const leading = nonBlank.slice(0, start);
-	let dataRows = nonBlank.slice(start);
-	if (start > 0) {
-		warnings.push({
-			code: 'preamble-skipped',
-			message: `Skipped ${plural(start, unit)} above the column headers (${leading
-				.map((r) => `"${r.filter((c) => c.trim()).join(' ').slice(0, 40)}"`)
-				.join(', ')}).`,
-		});
+	constructor(opts: GridOptions) {
+		this.opts = opts;
 	}
 
-	// Footer notes: trailing rows with a single non-numeric cell in a multi-column table.
-	if (width >= 3) {
-		let end = dataRows.length;
-		while (end > 1) {
-			const r = dataRows[end - 1];
-			const filled = r.filter((c) => c.trim() !== '');
-			if (filled.length === 1 && parseNumber(filled[0]) === null && dataRows.length - end < 5) end--;
-			else break;
+	push(row: string[]) {
+		if (nonEmptyCount(row) === 0) {
+			this.blankRows++;
+			return;
 		}
-		if (end < dataRows.length) {
-			const removed = dataRows.length - end;
-			warnings.push({
-				code: 'footer-skipped',
-				message: `Skipped ${removed} note ${unit}${removed === 1 ? '' : 's'} at the end of the ${container} (e.g. "${dataRows[end]
-					.filter((c) => c.trim())
-					.join(' ')
-					.slice(0, 40)}").`,
+		if (!this.decided) {
+			this.head.push(row);
+			if (this.head.length >= DETECT_ROWS) this.decide();
+			return;
+		}
+		this.accept(row);
+	}
+
+	/** Decide width, title lines and header from the buffered rows, then stream them in. */
+	private decide() {
+		this.decided = true;
+		const { unit, container } = this.opts;
+		const nonBlank = this.head;
+		this.head = [];
+		if (nonBlank.length === 0) {
+			throw new TableLoadError(
+				`The ${container} is empty`,
+				`The ${container} only contains blank ${unit}s.`,
+				container === 'sheet' ? 'Pick another sheet, or check that the data was saved in this workbook.' : 'Check that you picked the right file.',
+				'empty-file',
+			);
+		}
+		this.width = mode(nonBlank.map((r) => r.length)).value;
+		let start = 0;
+		if (this.width >= 2) {
+			const needed = Math.max(2, Math.ceil(this.width * 0.5));
+			while (start < Math.min(nonBlank.length - 1, 30) && nonEmptyCount(nonBlank[start]) < needed) start++;
+			if (start >= 30 || start >= nonBlank.length - 1) start = 0;
+		}
+		this.start = start;
+		if (start > 0) {
+			this.warnings.push({
+				code: 'preamble-skipped',
+				message: `Skipped ${plural(start, unit)} above the column headers (${nonBlank
+					.slice(0, start)
+					.map((r) => `"${r.filter((c) => c.trim()).join(' ').slice(0, 40)}"`)
+					.join(', ')}).`,
 			});
-			dataRows = dataRows.slice(0, end);
 		}
+		const dataRows = nonBlank.slice(start);
+		// With the whole input buffered, header detection sees the same rows as before streaming.
+		this.hasHeader = this.opts.hasHeader ?? !firstRowIsData(dataRows[0], dataRows.slice(1));
+		this.headers = this.hasHeader ? dataRows[0].map((h) => h.trim()) : [];
+		this.cols = Math.max(this.hasHeader ? this.headers.length : 0, this.width);
+		if (this.hasHeader) while (this.headers.length < this.cols) this.headers.push('');
+		this.builders = Array.from({ length: this.cols }, () => new RawColumnBuilder());
+		this.nonEmpty = new Array(this.cols).fill(0);
+		for (const r of this.hasHeader ? dataRows.slice(1) : dataRows) this.accept(r);
 	}
 
-	const hasHeader = opts.hasHeader ?? !firstRowIsData(dataRows[0], dataRows.slice(1));
-	let headers = hasHeader ? dataRows[0].map((h) => h.trim()) : [];
-	const body = hasHeader ? dataRows.slice(1) : dataRows;
-	if (body.length === 0) {
-		throw new TableLoadError(
-			`The ${container} has column names but no data`,
-			`Found the columns ${headers
-				.filter((h) => h)
-				.slice(0, 5)
-				.map((h) => `"${h}"`)
-				.join(', ')}${headers.length > 5 ? ', ...' : ''}, but no rows of data underneath.`,
-			`Check that the ${container} was exported completely. If the first row is actually data, turn off "First row contains column names".`,
-			'no-rows',
-		);
+	private accept(row: string[]) {
+		this.tail.push(row);
+		if (this.tail.length > TAIL_ROWS) this.commit(this.tail.shift()!);
 	}
 
-	// A "Total" row at the bottom would double-count in charts.
-	const lastRow = body[body.length - 1];
-	const firstCell = lastRow.find((c) => c.trim() !== '')?.trim() ?? '';
-	if (body.length > 2 && /^(grand\s+)?totals?:?$/i.test(firstCell)) {
-		body.pop();
-		warnings.push({
-			code: 'total-row-skipped',
-			message: `Skipped the "${firstCell}" row at the end so it isn't counted twice in charts.`,
-		});
-	}
-
-	// Normalise row widths.
-	let cols = Math.max(hasHeader ? headers.length : 0, width);
-	if (hasHeader) {
-		while (headers.length < cols) headers.push('');
-	}
-	let short = 0;
-	let long = 0;
-	const longExamples: number[] = [];
-	for (let i = 0; i < body.length; i++) {
-		const r = body[i];
-		if (r.length < cols) {
-			short++;
-			while (r.length < cols) r.push('');
-		} else if (r.length > cols) {
+	private commit(input: string[]) {
+		const r = input;
+		const i = this.dataIndex++;
+		if (r.length < this.cols) {
+			this.short++;
+		} else if (r.length > this.cols) {
 			// extra cells: drop if empty, otherwise widen the table
 			let last = r.length;
-			while (last > cols && r[last - 1].trim() === '') last--;
-			r.length = last;
-			if (last > cols) {
-				long++;
-				if (longExamples.length < 3) longExamples.push(i + 1);
-				cols = last;
+			while (last > this.cols && r[last - 1].trim() === '') last--;
+			if (last > this.cols) {
+				this.long++;
+				if (this.longExamples.length < 3) this.longExamples.push(i + 1);
+				for (let c = this.cols; c < last; c++) {
+					const b = new RawColumnBuilder();
+					b.padTo(this.committed);
+					this.builders.push(b);
+					this.nonEmpty.push(0);
+					if (this.hasHeader) this.headers.push('');
+				}
+				this.cols = last;
 			}
 		}
-	}
-	if (long) {
-		for (const r of body) while (r.length < cols) r.push('');
-		while (headers.length < cols) headers.push('');
-		warnings.push({
-			code: 'ragged-long',
-			message: `${long} row${long === 1 ? ' has' : 's have'} more values than there are column names (e.g. data row ${longExamples.join(', ')}). Extra columns were added; check the delimiter if this looks wrong.`,
-		});
-	}
-	// Spreadsheet rows routinely end early (trailing empty cells aren't stored), so this is only news for text files.
-	if (short && unit === 'line') {
-		warnings.push({
-			code: 'ragged-short',
-			message: `${short} row${short === 1 ? ' has' : 's have'} fewer values than there are columns; the missing cells were left blank.`,
-		});
+		for (let c = 0; c < this.cols; c++) {
+			const v = r[c] ?? '';
+			if (v.trim() !== '') this.nonEmpty[c]++;
+			this.builders[c].push(v);
+		}
+		this.committed++;
 	}
 
-	// Drop columns with no header and no data at all (trailing delimiters, empty spreadsheet columns).
-	const keep: number[] = [];
-	for (let c = 0; c < cols; c++) {
-		const named = hasHeader && (headers[c] ?? '').trim() !== '';
-		if (named || body.some((r) => (r[c] ?? '').trim() !== '')) keep.push(c);
-	}
-	if (keep.length < cols) {
-		headers = keep.map((c) => headers[c] ?? '');
-		for (let i = 0; i < body.length; i++) body[i] = keep.map((c) => body[i][c]);
-		cols = keep.length;
-	}
-	if (!hasHeader) headers = Array.from({ length: cols }, () => '');
+	finish(): ShapedGrid {
+		if (!this.decided) this.decide();
+		const { unit, container } = this.opts;
 
-	if (blankRows) {
-		warnings.push({ code: 'blank-rows', message: `Ignored ${plural(blankRows, `blank ${unit}`)}.` });
-	}
-	if (!hasHeader) {
-		warnings.push({
-			code: 'no-header',
-			message: 'The first row looks like data, so columns were named "Column 1", "Column 2", ... You can change this under file settings.',
-		});
-	}
+		// Footer notes: trailing rows with a single non-numeric cell in a multi-column table.
+		const tail = this.tail;
+		if (this.width >= 3) {
+			// Same rule as before streaming: at most 5 trailing rows, never the first row (the header).
+			const headerRows = this.hasHeader ? 1 : 0;
+			let end = tail.length;
+			while (end > 0 && this.committed + end + headerRows > 1 && tail.length - end < 5) {
+				const filled = tail[end - 1].filter((c) => c.trim() !== '');
+				if (filled.length === 1 && parseNumber(filled[0]) === null) end--;
+				else break;
+			}
+			if (end < tail.length) {
+				const removed = tail.length - end;
+				this.warnings.push({
+					code: 'footer-skipped',
+					message: `Skipped ${removed} note ${unit}${removed === 1 ? '' : 's'} at the end of the ${container} (e.g. "${tail[end]
+						.filter((c) => c.trim())
+						.join(' ')
+						.slice(0, 40)}").`,
+				});
+				tail.length = end;
+			}
+		}
 
-	return { headers, rows: body, warnings, hasHeader, skippedLeading: start };
+		const bodyCount = this.committed + tail.length;
+		if (bodyCount === 0) {
+			throw new TableLoadError(
+				`The ${container} has column names but no data`,
+				`Found the columns ${this.headers
+					.filter((h) => h)
+					.slice(0, 5)
+					.map((h) => `"${h}"`)
+					.join(', ')}${this.headers.length > 5 ? ', ...' : ''}, but no rows of data underneath.`,
+				`Check that the ${container} was exported completely. If the first row is actually data, turn off "First row contains column names".`,
+				'no-rows',
+			);
+		}
+
+		// A "Total" row at the bottom would double-count in charts.
+		const lastRow = tail[tail.length - 1];
+		if (lastRow && bodyCount > 2) {
+			const firstCell = lastRow.find((c) => c.trim() !== '')?.trim() ?? '';
+			if (/^(grand\s+)?totals?:?$/i.test(firstCell)) {
+				tail.pop();
+				this.warnings.push({ code: 'total-row-skipped', message: `Skipped the "${firstCell}" row at the end so it isn't counted twice in charts.` });
+			}
+		}
+		for (const r of tail) this.commit(r);
+		this.tail = [];
+
+		if (this.long) {
+			this.warnings.push({
+				code: 'ragged-long',
+				message: `${this.long} row${this.long === 1 ? ' has' : 's have'} more values than there are column names (e.g. data row ${this.longExamples.join(', ')}). Extra columns were added; check the delimiter if this looks wrong.`,
+			});
+		}
+		// Spreadsheet rows routinely end early (trailing empty cells aren't stored), so this is only news for text files.
+		if (this.short && unit === 'line') {
+			this.warnings.push({
+				code: 'ragged-short',
+				message: `${this.short} row${this.short === 1 ? ' has' : 's have'} fewer values than there are columns; the missing cells were left blank.`,
+			});
+		}
+
+		// Drop columns with no header and no data at all (trailing delimiters, empty spreadsheet columns).
+		const keep: number[] = [];
+		for (let c = 0; c < this.cols; c++) {
+			const named = this.hasHeader && (this.headers[c] ?? '').trim() !== '';
+			if (named || this.nonEmpty[c] > 0) keep.push(c);
+		}
+		const headers = this.hasHeader ? keep.map((c) => this.headers[c] ?? '') : keep.map(() => '');
+		const columns = keep.map((c) => this.builders[c].build());
+
+		if (this.blankRows) this.warnings.push({ code: 'blank-rows', message: `Ignored ${plural(this.blankRows, `blank ${unit}`)}.` });
+		if (!this.hasHeader) {
+			this.warnings.push({
+				code: 'no-header',
+				message: 'The first row looks like data, so columns were named "Column 1", "Column 2", ... You can change this under file settings.',
+			});
+		}
+		return { headers, columns, rowCount: this.committed, warnings: this.warnings, hasHeader: this.hasHeader, skippedLeading: this.start };
+	}
+}
+
+/** The grid stage for rows already in memory. */
+export function shapeGrid(rows: string[][], opts: GridOptions): ShapedGrid {
+	const g = new GridBuilder(opts);
+	for (const r of rows) g.push(r);
+	return g.finish();
 }

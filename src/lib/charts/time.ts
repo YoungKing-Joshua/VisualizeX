@@ -7,26 +7,29 @@ export type ConcreteUnit = Exclude<TimeUnit, 'auto'>;
 const DAY = 86400000;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// One-entry memo for month/quarter/year: large files are usually in time order.
+let memoDay = NaN;
+let memoUnit: ConcreteUnit | null = null;
+let memoResult = 0;
+
 export function truncate(t: number, unit: ConcreteUnit): number {
 	if (unit === 'none') return t;
-	const d = new Date(t);
+	const dayNumber = Math.floor(t / DAY);
+	if (unit === 'day') return dayNumber * DAY;
+	if (unit === 'week') {
+		// 1970-01-01 was a Thursday (index 3 with Monday = 0)
+		const dow = (((dayNumber + 3) % 7) + 7) % 7;
+		return (dayNumber - dow) * DAY;
+	}
+	if (dayNumber === memoDay && unit === memoUnit) return memoResult;
+	const d = new Date(dayNumber * DAY);
 	const y = d.getUTCFullYear();
 	const m = d.getUTCMonth();
-	switch (unit) {
-		case 'day':
-			return Date.UTC(y, m, d.getUTCDate());
-		case 'week': {
-			const day = Date.UTC(y, m, d.getUTCDate());
-			const dow = (new Date(day).getUTCDay() + 6) % 7; // Monday = 0
-			return day - dow * DAY;
-		}
-		case 'month':
-			return Date.UTC(y, m, 1);
-		case 'quarter':
-			return Date.UTC(y, m - (m % 3), 1);
-		case 'year':
-			return Date.UTC(y, 0, 1);
-	}
+	const result = unit === 'month' ? Date.UTC(y, m, 1) : unit === 'quarter' ? Date.UTC(y, m - (m % 3), 1) : Date.UTC(y, 0, 1);
+	memoDay = dayNumber;
+	memoUnit = unit;
+	memoResult = result;
+	return result;
 }
 
 /** Pick the finest unit that yields at most `target` buckets. */

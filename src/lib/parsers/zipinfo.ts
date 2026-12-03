@@ -57,6 +57,43 @@ export function readZipInfo(bytes: Uint8Array): ZipInfo | null {
 	return { entries, totalUncompressed: total, zip64 };
 }
 
+/**
+ * Same as readZipInfo, but reads only the end of a file on disk (the central
+ * directory), so a workbook's unpacked size is known before loading it.
+ */
+export async function readZipInfoFromBlob(blob: Blob): Promise<ZipInfo | null> {
+	const tailLen = Math.min(blob.size, 65557);
+	const tail = new Uint8Array(await blob.slice(blob.size - tailLen).arrayBuffer());
+	const view = new DataView(tail.buffer);
+	let eocd = -1;
+	for (let i = tail.length - 22; i >= 0; i--) {
+		if (view.getUint32(i, true) === EOCD_SIG) {
+			eocd = i;
+			break;
+		}
+	}
+	if (eocd < 0) return null;
+	const cdSize = view.getUint32(eocd + 12, true);
+	const cdOffset = view.getUint32(eocd + 16, true);
+	if (cdOffset === 0xffffffff || cdSize === 0xffffffff) return { entries: [], totalUncompressed: Infinity, zip64: true };
+	if (cdOffset + cdSize > blob.size) return null;
+	// Rebuild a small buffer: central directory + end record, with the directory at offset 0.
+	const cd = new Uint8Array(await blob.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
+	const eocdBytes = tail.slice(eocd);
+	const buf = new Uint8Array(cd.length + eocdBytes.length);
+	buf.set(cd, 0);
+	buf.set(eocdBytes, cd.length);
+	new DataView(buf.buffer).setUint32(cd.length + 16, 0, true); // directory now starts at 0
+	return readZipInfo(buf);
+}
+
+/** Uncompressed size of the parts SheetJS actually parses (sheets and shared strings). */
+export function sheetBytes(info: ZipInfo): number {
+	let total = 0;
+	for (const e of info.entries) if (/^xl\/(worksheets\/[^/]+\.xml|sharedStrings\.xml)$|^content\.xml$/i.test(e.name)) total += e.uncompressed;
+	return total || info.totalUncompressed;
+}
+
 export function hasMacros(info: ZipInfo): boolean {
 	return info.entries.some((e) => /vbaProject\.bin$/i.test(e.name) || /^xl\/macrosheets\//i.test(e.name));
 }

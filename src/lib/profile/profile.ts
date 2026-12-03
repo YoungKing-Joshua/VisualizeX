@@ -5,6 +5,7 @@
  * plain-language reason. Users can override any of it.
  */
 
+import { ArrayRaw, DictRaw, type RawColumn } from '@/lib/table/store';
 import type { ColumnProfile, ColumnSettings, ColumnType, DateOrder, DecimalSeparator } from '@/lib/table/types';
 import {
 	dateOrderEvidence,
@@ -41,13 +42,27 @@ const YEAR_NAME = /(^|[\s_\-.])(year|yr|fy|season)($|[\s_\-.])|year$/i;
 const EPOCH_NAME = /(time|date|timestamp|ts|epoch|_at|datetime)$/i;
 const MEAN_NAME = /(rate|ratio|avg|average|mean|median|price|temp|temperature|score|pct|percent|age|index|density|concentration|speed|level)/i;
 
-function sample(raw: string[]): { values: string[]; missing: number } {
-	let missing = 0;
-	const nonMissing: string[] = [];
+function sample(raw: RawColumn): { values: string[]; missing: number } {
 	const n = raw.length;
 	const stride = Math.max(1, Math.floor(n / SAMPLE_SIZE));
+	const nonMissing: string[] = [];
+	let missing = 0;
+	if (raw instanceof DictRaw) {
+		// Dictionary columns: decide "missing" once per distinct value, then count.
+		const missingCode = raw.dict.map((s) => isMissing(s));
+		const codes = raw.codes;
+		for (let i = 0; i < n; i++) {
+			const c = codes[i];
+			if (missingCode[c]) {
+				missing++;
+				continue;
+			}
+			if (i % stride === 0 && nonMissing.length < SAMPLE_SIZE) nonMissing.push(raw.dict[c].trim());
+		}
+		return { values: nonMissing, missing };
+	}
 	for (let i = 0; i < n; i++) {
-		const v = raw[i];
+		const v = raw.get(i);
 		if (isMissing(v)) {
 			missing++;
 			continue;
@@ -57,9 +72,18 @@ function sample(raw: string[]): { values: string[]; missing: number } {
 	return { values: nonMissing, missing };
 }
 
-function countDistinct(raw: string[]): { distinct: number; capped: boolean } {
+function countDistinct(raw: RawColumn): { distinct: number; capped: boolean } {
 	const set = new Set<string>();
-	for (const v of raw) {
+	if (raw instanceof DictRaw) {
+		const used = new Uint8Array(raw.dict.length);
+		for (let i = 0; i < raw.codes.length; i++) used[raw.codes[i]] = 1;
+		raw.dict.forEach((s, c) => {
+			if (used[c] && !isMissing(s)) set.add(s.trim());
+		});
+		return { distinct: Math.min(set.size, DISTINCT_CAP), capped: set.size >= DISTINCT_CAP };
+	}
+	for (let i = 0; i < raw.length; i++) {
+		const v = raw.get(i);
 		if (isMissing(v)) continue;
 		set.add(v.trim());
 		if (set.size >= DISTINCT_CAP) return { distinct: set.size, capped: true };
@@ -71,7 +95,8 @@ function pct(x: number): string {
 	return `${Math.round(x * 100)}%`;
 }
 
-export function profileColumn(name: string, raw: string[], hints: ProfileHints = DEFAULT_HINTS): ColumnProfile {
+export function profileColumn(name: string, input: RawColumn | string[], hints: ProfileHints = DEFAULT_HINTS): ColumnProfile {
+	const raw = Array.isArray(input) ? new ArrayRaw(input) : input;
 	const { values, missing } = sample(raw);
 	const { distinct, capped } = countDistinct(raw);
 	const nonMissing = raw.length - missing;

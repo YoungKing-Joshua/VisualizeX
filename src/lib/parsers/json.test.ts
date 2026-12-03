@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TableLoadError } from '@/lib/table/errors';
+import { rawToArray } from '@/lib/table/store';
 import { describeJsonError } from './json';
 import { loadTable } from '@/lib/table/load';
 import type { Table } from '@/lib/table/types';
@@ -12,7 +13,7 @@ const load = (name: string) =>
 const fromText = (text: string, fileName = 'x.json') => loadTable(new TextEncoder().encode(text), { fileName, hints: { dateOrder: 'dmy' } });
 const names = (t: Table) => t.columns.map((c) => c.name);
 const types = (t: Table) => Object.fromEntries(t.columns.map((c) => [c.name, c.settings.type]));
-const raw = (t: Table, name: string) => t.columns.find((c) => c.name === name)!.raw;
+const raw = (t: Table, name: string) => rawToArray(t.columns.find((c) => c.name === name)!.raw);
 
 function expectError(fn: () => unknown, code: string): string {
 	try {

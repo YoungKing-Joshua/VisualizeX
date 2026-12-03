@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateOrderEvidence, isMissing, parseBoolean, parseDate, parseNumber, separatorEvidence, splitNumber } from './values';
+import { dateOrderEvidence, isMissing, parseBoolean, parseCore, parseDate, parseDateGeneral, parseNumber, separatorEvidence, splitNumber } from './values';
 
 describe('isMissing', () => {
 	it.each(['', '  ', 'NA', 'n/a', 'N/A', 'null', 'NULL', 'None', '-', '--', '#N/A', 'NaN', '#DIV/0!', 'missing'])('%j is missing', (s) => {
@@ -124,6 +124,38 @@ describe('parseDate', () => {
 		expect(dateOrderEvidence('01/15/2024')).toBe('mdy');
 		expect(dateOrderEvidence('01/02/2024')).toBeNull();
 		expect(dateOrderEvidence('2024-01-15')).toBeNull();
+	});
+});
+
+describe('fast paths give identical results to the general parsers', () => {
+	// deterministic pseudo-random generator
+	let seed = 42;
+	const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+	const pick = <T,>(xs: T[]) => xs[Math.floor(rnd() * xs.length)];
+	const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+
+	it('ISO dates and date-times', () => {
+		for (let i = 0; i < 5000; i++) {
+			const y = pick([999, 1000, 1999, 2024, 2025, 9999]);
+			const date = `${pad(y, 4)}-${pad(pick([0, 1, 2, 9, 12, 13]))}-${pad(pick([0, 1, 15, 28, 29, 30, 31, 32]))}`;
+			const time = pick(['', 'T12:34', ' 09:05:07', 'T23:59:60', 'T24:00', 'T12:34:56.5', 'T12:34:56.123456Z', 'T01:02:03+02:00', 'T01:02:03-0530', 'T01:02Z', 'T1:02', ' 12:34 PM', 'TZ']);
+			const s = date + time;
+			expect(parseDate(s, { order: 'dmy' }), s).toBe(parseDateGeneral(s, { order: 'dmy' }));
+		}
+	});
+
+	it('plain numbers', () => {
+		const slow = (s: string, d: '.' | ',') => {
+			const p = splitNumber(s);
+			if (!p) return null;
+			const n = parseCore(p.core, d);
+			return n === null ? null : p.negative ? -n : n;
+		};
+		const cases = ['0', '-0', '007', '42', '-3.5', '1.25', '1,5', '-1,25', '1,234', '12,345', '123,4567', '0,001', '99999999999999999999', '1.', '.5', '-'];
+		for (let i = 0; i < 2000; i++) cases.push(`${pick(['', '-'])}${Math.floor(rnd() * 1e6)}${pick(['', `.${Math.floor(rnd() * 1000)}`, `,${Math.floor(rnd() * 1000)}`])}`);
+		for (const s of cases) {
+			for (const d of ['.', ','] as const) expect(parseNumber(s, d), `${s} (${d})`).toBe(slow(s, d));
+		}
 	});
 });
 

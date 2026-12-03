@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TableLoadError } from '@/lib/table/errors';
+import { rawToArray, type StringValues } from '@/lib/table/store';
 import { loadFixture } from '@/lib/testing/fixtures';
 import { decodeBytes, parseCsvText, sniffDelimiter } from './csv';
 
@@ -64,7 +65,7 @@ describe('CSV fixtures', () => {
 		expect(num(t, 'Ventes €')).toEqual([1234.5, 980, 2410.75, 450.1, 12000, 7500.4]);
 		expect(num(t, 'Température')[4]).toBe(-1.5);
 		expect(num(t, 'Date')[2]).toBe(Date.UTC(2024, 1, 29));
-		expect(t.columns[0].raw).toContain('Besançon');
+		expect(rawToArray(t.columns[0].raw)).toContain('Besançon');
 	});
 
 	it('04 UTF-8 BOM + CRLF', () => {
@@ -78,7 +79,7 @@ describe('CSV fixtures', () => {
 		const t = loadFixture('05-utf16le-tabs.txt');
 		expect(t.source.delimiter).toBe('\t');
 		expect(t.columns.map((c) => c.name)).toEqual(['Country', 'Population', 'Area km²']);
-		expect(t.columns[0].raw[2]).toBe('Côte d’Ivoire');
+		expect(t.columns[0].raw.get(2)).toBe('Côte d’Ivoire');
 		expect(types(t).Population).toBe('number');
 	});
 
@@ -103,8 +104,8 @@ describe('CSV fixtures', () => {
 		const t = loadFixture('08-ragged-quoted.csv');
 		expect(t.rowCount).toBe(6);
 		expect(t.columns.length).toBe(5);
-		expect(t.columns[3].raw[2]).toBe('Said "thanks"\nand left early');
-		expect(t.columns[3].raw[0]).toBe('Paid, on time');
+		expect(t.columns[3].raw.get(2)).toBe('Said "thanks"\nand left early');
+		expect(t.columns[3].raw.get(0)).toBe('Paid, on time');
 		const codes = t.warnings.map((w) => w.code);
 		expect(codes).toEqual(expect.arrayContaining(['ragged-long', 'ragged-short', 'blank-rows']));
 	});
@@ -143,7 +144,7 @@ describe('CSV fixtures', () => {
 	it('16 ids, codes and booleans', () => {
 		const t = loadFixture('16-ids-codes-booleans.csv');
 		expect(types(t)).toEqual({ customer_id: 'id', zip: 'id', phone: 'id', active: 'boolean', plan: 'category', spend: 'number' });
-		expect(t.columns[1].values[0]).toBe('00501');
+		expect((t.columns[1].values as StringValues).get(0)).toBe('00501');
 	});
 
 	it('17 epoch ms', () => {

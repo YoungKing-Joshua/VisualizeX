@@ -1,7 +1,7 @@
 /** Suggest sensible charts for a table, and fill sensible defaults when the user picks a chart type. */
 
 import { prefersMean } from '@/lib/profile/profile';
-import type { Column, Table } from '@/lib/table/types';
+import type { ColumnShape as Column, TableShape as Table } from '@/lib/table/types';
 import { CHARTS, columnFits, emptySpec, findColumn, type Aggregation, type ChartKind, type ChartSpec } from './spec';
 
 export interface Suggestion {
@@ -20,7 +20,9 @@ function measures(table: Table): Column[] {
 	return table.columns.filter((c) => c.settings.type === 'number' && usable(c)).sort((a, b) => gappy(a) - gappy(b));
 }
 
-function hasNegative(c: Column): boolean {
+/** Uses the column's minimum (the page has no values); falls back to scanning values when present. */
+function hasNegative(c: Column & { values?: unknown }): boolean {
+	if (c.min !== undefined) return c.min < 0;
 	const v = c.values;
 	if (!(v instanceof Float64Array)) return false;
 	for (let i = 0; i < v.length; i++) if (v[i] < 0) return true;

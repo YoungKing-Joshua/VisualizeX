@@ -15,7 +15,7 @@
  */
 
 import * as XLSX from 'xlsx';
-import * as cptable from 'xlsx/dist/cpexcel.full.mjs';
+import * as cptable from 'xlsx/dist/cpexcel.full';
 import { TableLoadError } from '@/lib/table/errors';
 import type { RawTable, SheetInfo, TableWarning } from '@/lib/table/types';
 import { nonEmptyCount, shapeGrid } from './grid';
@@ -351,7 +351,7 @@ export function parseExcelBytes(bytes: Uint8Array, opts: ExcelOptions, sheets?: 
 
 	return {
 		headers: shaped.headers,
-		rows: shaped.rows,
+		columns: shaped.columns,
 		warnings,
 		source: {
 			fileName: opts.fileName,

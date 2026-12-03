@@ -4,7 +4,7 @@
  * the UI only offers valid columns and validation re-checks (types can change).
  */
 
-import type { Column, ColumnType, Table } from '@/lib/table/types';
+import type { Column, ColumnType } from '@/lib/table/types';
 
 export type ChartKind = 'bar' | 'line' | 'scatter' | 'pie' | 'histogram';
 export type Aggregation = 'sum' | 'mean' | 'median' | 'min' | 'max' | 'count' | 'none';
@@ -120,11 +120,12 @@ export function roleOf(kind: ChartKind, key: RoleKey): RoleDef | undefined {
 	return CHARTS[kind].roles.find((r) => r.key === key);
 }
 
-export function columnFits(column: Column, role: RoleDef): boolean {
+export function columnFits(column: Pick<Column, 'settings'>, role: RoleDef): boolean {
 	return role.accepts.includes(column.settings.type);
 }
 
-export function findColumn(table: Table, key: string | null): Column | undefined {
+/** Works on the full Table (worker) and on TableMeta / TableShape (page). */
+export function findColumn<C extends { key: string }>(table: { columns: C[] }, key: string | null): C | undefined {
 	return key ? table.columns.find((c) => c.key === key) : undefined;
 }
 

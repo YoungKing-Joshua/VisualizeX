@@ -8,7 +8,7 @@ import type { ColumnSettings, Table } from '@/lib/table/types';
 import { ColumnCard, columnHasProblem } from './ColumnCard';
 import { RowsPreview } from './RowsPreview';
 import { SuggestionPreview } from './SuggestionPreview';
-import { sampleTable } from './lib/sampleTable';
+import { sampleTable } from '@/lib/table/sample';
 
 /** Previews use at most this many rows so they stay fast on large files. */
 export const PREVIEW_ROW_LIMIT = 2000;

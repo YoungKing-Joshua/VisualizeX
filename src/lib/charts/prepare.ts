@@ -66,8 +66,11 @@ function typesText(types: ColumnType[]): string {
 
 function validCount(col: Column): number {
 	const v = col.values;
-	if (!(v instanceof Float64Array)) return v.filter((x) => x !== null).length;
 	let c = 0;
+	if (!(v instanceof Float64Array)) {
+		for (let i = 0; i < v.length; i++) if (v.get(i) !== null) c++;
+		return c;
+	}
 	for (let i = 0; i < v.length; i++) if (!Number.isNaN(v[i])) c++;
 	return c;
 }
@@ -169,6 +172,7 @@ class Acc {
 	min = Infinity;
 	max = -Infinity;
 	vals: number[] | null;
+	private median: number | undefined;
 	constructor(keepValues: boolean) {
 		this.vals = keepValues ? [] : null;
 	}
@@ -196,9 +200,13 @@ class Acc {
 			case 'max':
 				return this.max;
 			case 'median': {
-				const v = (this.vals ?? []).slice().sort((a, b) => a - b);
-				const mid = v.length >> 1;
-				return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+				if (this.median === undefined) {
+					// Typed-array sort is native and much faster than sorting with a comparator.
+					const v = Float64Array.from(this.vals ?? []).sort();
+					const mid = v.length >> 1;
+					this.median = v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+				}
+				return this.median;
 			}
 		}
 	}
@@ -214,7 +222,7 @@ function keyFn(col: Column, unit: ConcreteUnit): (i: number) => Key | null {
 		if (col.settings.type === 'date') return (i) => (Number.isNaN(v[i]) ? null : truncate(v[i], unit));
 		return (i) => (Number.isNaN(v[i]) ? null : v[i]);
 	}
-	return (i) => v[i];
+	return (i) => v.get(i);
 }
 
 function numbers(col: Column): Float64Array {
@@ -585,8 +593,8 @@ function niceStep(raw: number): number {
 	return nice * 10 ** exp;
 }
 
-export function histogramBins(values: number[], requested: number | null): { x0: number; x1: number; count: number }[] {
-	const sorted = values.slice().sort((a, b) => a - b);
+export function histogramBins(values: ArrayLike<number>, requested: number | null): { x0: number; x1: number; count: number }[] {
+	const sorted = Float64Array.from(values).sort();
 	const len = sorted.length;
 	const min = sorted[0];
 	const max = sorted[len - 1];
@@ -596,7 +604,8 @@ export function histogramBins(values: number[], requested: number | null): { x0:
 		const q1 = sorted[Math.floor(len * 0.25)];
 		const q3 = sorted[Math.floor(len * 0.75)];
 		const iqr = q3 - q1;
-		const fd = iqr > 0 ? Math.ceil((max - min) / (2 * iqr * Math.cbrt(len))) : 0;
+		// Freedman-Diaconis: bin width = 2 * IQR / cbrt(n); bins = range / width.
+		const fd = iqr > 0 ? Math.ceil(((max - min) * Math.cbrt(len)) / (2 * iqr)) : 0;
 		const sturges = Math.ceil(Math.log2(len) + 1);
 		bins = Math.max(5, Math.min(60, fd || sturges));
 	}
@@ -621,8 +630,7 @@ export function histogramBins(values: number[], requested: number | null): { x0:
 function buildHistogram(table: Table, spec: ChartSpec, warnings: Issue[], notes: string[]): Prepared {
 	const col = findColumn(table, spec.x)!;
 	const xs = numbers(col);
-	const values: number[] = [];
-	for (let i = 0; i < xs.length; i++) if (!Number.isNaN(xs[i])) values.push(xs[i]);
+	const values = xs.filter((v) => !Number.isNaN(v));
 	if (values.length === 0) {
 		return { ok: false, errors: [{ message: `"${col.name}" has no numbers to count.`, fix: 'Choose another column.' }], warnings };
 	}

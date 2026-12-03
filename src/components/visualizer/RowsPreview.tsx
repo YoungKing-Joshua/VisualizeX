@@ -31,7 +31,7 @@ export function RowsPreview({ table }: { table: Table }) {
 								<td className="px-3 py-1.5 text-muted">{r + 1}</td>
 								{table.columns.map((c) => (
 									<td key={c.key} className={`max-w-[280px] truncate px-3 py-1.5 whitespace-nowrap ${['number', 'date'].includes(c.settings.type) ? 'text-right' : ''}`}>
-										{c.raw[r]}
+										{c.raw.get(r)}
 									</td>
 								))}
 							</tr>

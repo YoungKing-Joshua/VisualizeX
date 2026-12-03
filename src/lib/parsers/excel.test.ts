@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TableLoadError } from '@/lib/table/errors';
+import { rawToArray, type StringValues } from '@/lib/table/store';
 import { loadFile, loadTable } from '@/lib/table/load';
 import type { Table } from '@/lib/table/types';
 import { TEST_DATA } from '@/lib/testing/fixtures';
@@ -59,7 +60,7 @@ describe('the messy Sales sheet (.xlsx)', () => {
 	});
 
 	it('fills merged cells (but not the title banner)', () => {
-		expect(col(t, 'Region').raw.slice(0, 3)).toEqual(['North', 'North', 'North']);
+		expect(rawToArray(col(t, 'Region').raw, 3)).toEqual(['North', 'North', 'North']);
 		expect(t.warnings.find((w) => w.code === 'merged-cells')!.message).toMatch(/^1 merged/);
 	});
 
@@ -84,7 +85,7 @@ describe('the messy Sales sheet (.xlsx)', () => {
 	});
 
 	it('treats Excel error values as missing', () => {
-		expect(col(t, 'Margin').raw[4]).toBe('#DIV/0!');
+		expect(col(t, 'Margin').raw.get(4)).toBe('#DIV/0!');
 		expect(Number.isNaN(nums(t, 'Margin')[4])).toBe(true);
 		expect(col(t, 'Margin').invalid).toBe(0);
 	});
@@ -106,7 +107,7 @@ describe('other spreadsheet formats', () => {
 		expect(ods.source.formatLabel).toBe('OpenDocument spreadsheet (.ods)');
 		expect(ods.rowCount).toBe(7);
 		expect(nums(ods, 'Units')).toEqual([12, 7, 20, 15, 3, 9, 11]);
-		expect(col(ods, 'Region').raw.slice(0, 3)).toEqual(['North', 'North', 'North']);
+		expect(rawToArray(col(ods, 'Region').raw, 3)).toEqual(['North', 'North', 'North']);
 	});
 
 	it('single-sheet workbooks skip the picker; zero-padded codes keep their zeros', () => {
@@ -114,7 +115,7 @@ describe('other spreadsheet formats', () => {
 		expect(r.kind).toBe('table');
 		if (r.kind !== 'table') return;
 		expect(types(r.table)).toEqual({ customer_id: 'id', zip: 'id', joined: 'date', active: 'boolean', spend: 'number' });
-		expect(col(r.table, 'zip').values[0]).toBe('00501');
+		expect((col(r.table, 'zip').values as StringValues).get(0)).toBe('00501');
 	});
 
 	it('1904 date system', () => {

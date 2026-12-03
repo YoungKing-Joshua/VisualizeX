@@ -197,6 +197,29 @@ out(
 // ---------------------------------------------------------------- TSV
 out('text', '61-report.tsv', ['region\tquarter\trevenue', 'North\tQ1\t1200.50', 'South\tQ1\t950', 'North\tQ2\t1300', 'South\tQ2\t1010.25'].join('\n') + '\n');
 
+// ---------------------------------------------------------------- Parquet
+{
+	const { parquetWriteBuffer } = await import('hyparquet-writer');
+	const pq = join(root, 'parquet');
+	mkdirSync(pq, { recursive: true });
+	const n = 500;
+	const regions = ['North', 'South', 'East', 'West'];
+	const buf = parquetWriteBuffer({
+		columnData: [
+			{ name: 'reading_time', data: Array.from({ length: n }, (_, i) => new Date(Date.UTC(2024, 0, 1) + i * 3600000)), type: 'TIMESTAMP' },
+			{ name: 'region', data: Array.from({ length: n }, (_, i) => regions[i % 4]), type: 'STRING' },
+			{ name: 'temperature', data: Float64Array.from({ length: n }, (_, i) => 20 + 5 * Math.sin(i / 24)), type: 'DOUBLE' },
+			{ name: 'count', data: Int32Array.from({ length: n }, (_, i) => (i * 7) % 50), type: 'INT32' },
+			{ name: 'humidity', data: Array.from({ length: n }, (_, i) => (i % 10 === 0 ? null : 40 + (i % 30))), type: 'DOUBLE' },
+			{ name: 'device_id', data: Array.from({ length: n }, (_, i) => BigInt(9007199254740993n + BigInt(i))), type: 'INT64' },
+			{ name: 'ok', data: Array.from({ length: n }, (_, i) => i % 13 !== 0), type: 'BOOLEAN' },
+		],
+	});
+	writeFileSync(join(pq, '70-sensors.parquet'), Buffer.from(buf));
+	writeFileSync(join(pq, '71-truncated.parquet'), Buffer.from(buf).subarray(0, Math.floor(buf.byteLength / 2)));
+	writeFileSync(join(pq, '72-not-parquet.parquet'), Buffer.from('this is not a parquet file at all'));
+}
+
 console.log('format fixtures written');
 
 // Optional large workbook for scale checks (git-ignored): node scripts/make-format-fixtures.mjs --large

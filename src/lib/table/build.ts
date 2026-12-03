@@ -4,6 +4,7 @@
 
 import { defaultSettings, profileColumn, type ProfileHints } from '@/lib/profile/profile';
 import { isMissing, parseBoolean, parseDate, parseNumber } from '@/lib/profile/values';
+import { ArrayRaw, DictRaw, DictValues, LazyValues, NumberRaw, RawColumnBuilder, type RawColumn } from './store';
 import type { Column, ColumnSettings, RawTable, Table } from './types';
 
 const INVALID_SAMPLE_LIMIT = 5;
@@ -33,93 +34,130 @@ export interface Materialized {
 	invalidSamples: string[];
 }
 
-/** Parse every raw cell of a column into values for the given settings. */
-export function materialize(raw: string[], settings: ColumnSettings, yearLike = false): Materialized {
-	const n = raw.length;
-	let invalid = 0;
-	const invalidSamples: string[] = [];
-	const bad = (v: string) => {
-		invalid++;
-		if (invalidSamples.length < INVALID_SAMPLE_LIMIT && !invalidSamples.includes(v.trim())) invalidSamples.push(v.trim());
-	};
-
+/** Parser for one non-missing cell under the given settings: number, or null when unreadable. */
+function numericParser(settings: ColumnSettings, yearLike: boolean): (v: string) => number | null {
 	switch (settings.type) {
-		case 'number': {
-			const out = new Float64Array(n);
-			for (let i = 0; i < n; i++) {
-				const v = raw[i];
-				if (isMissing(v)) {
-					out[i] = NaN;
-					continue;
-				}
-				const x = parseNumber(v, settings.decimal);
-				if (x === null) {
-					out[i] = NaN;
-					bad(v);
-				} else out[i] = x;
-			}
-			return { values: out, invalid, invalidSamples };
-		}
+		case 'number':
+			return (v) => parseNumber(v, settings.decimal);
+		case 'boolean':
+			return (v) => parseBoolean(v, true);
 		case 'date': {
-			const out = new Float64Array(n);
-			const opts = { order: settings.dateOrder, allowYearOnly: true };
-			for (let i = 0; i < n; i++) {
-				const v = raw[i];
-				if (isMissing(v)) {
-					out[i] = NaN;
-					continue;
-				}
-				let t: number | null = null;
-				if (settings.epoch) {
+			if (settings.epoch) {
+				const scale = settings.epoch === 's' ? 1000 : 1;
+				return (v) => {
 					const x = parseNumber(v, '.');
-					if (x !== null) t = settings.epoch === 's' ? x * 1000 : x;
-				} else {
-					t = parseDate(v, opts);
-					if (t === null && yearLike) {
-						const x = parseNumber(v, '.');
-						if (x !== null && Number.isInteger(x)) t = Date.UTC(x, 0, 1);
-					}
-				}
-				if (t === null) {
-					out[i] = NaN;
-					bad(v);
-				} else out[i] = t;
+					return x === null ? null : x * scale;
+				};
 			}
-			return { values: out, invalid, invalidSamples };
+			const opts = { order: settings.dateOrder, allowYearOnly: true };
+			return (v) => {
+				const t = parseDate(v, opts);
+				if (t !== null || !yearLike) return t;
+				const x = parseNumber(v, '.');
+				return x !== null && Number.isInteger(x) ? Date.UTC(x, 0, 1) : null;
+			};
 		}
-		case 'boolean': {
-			const out = new Float64Array(n);
-			for (let i = 0; i < n; i++) {
-				const v = raw[i];
-				if (isMissing(v)) {
-					out[i] = NaN;
-					continue;
-				}
-				const b = parseBoolean(v, true);
-				if (b === null) {
-					out[i] = NaN;
-					bad(v);
-				} else out[i] = b;
-			}
-			return { values: out, invalid, invalidSamples };
-		}
-		default: {
-			const out: (string | null)[] = new Array(n);
-			for (let i = 0; i < n; i++) {
-				const v = raw[i];
-				out[i] = isMissing(v) ? null : v.trim();
-			}
-			return { values: out, invalid: 0, invalidSamples: [] };
-		}
+		default:
+			return () => null;
 	}
 }
 
-export function buildTable(rawTable: RawTable, hints: ProfileHints): Table {
+/** Parse every raw cell of a column into values for the given settings. */
+export function materialize(input: RawColumn | string[], settings: ColumnSettings, yearLike = false): Materialized {
+	const raw = Array.isArray(input) ? new ArrayRaw(input) : input;
+	const n = raw.length;
+	let invalid = 0;
+	const invalidSamples: string[] = [];
+	const bad = (v: string, count = 1) => {
+		invalid += count;
+		const t = v.trim();
+		if (invalidSamples.length < INVALID_SAMPLE_LIMIT && !invalidSamples.includes(t)) invalidSamples.push(t);
+	};
+
+	if (settings.type === 'number' && raw instanceof NumberRaw) {
+		// Typed source (Parquet): the numbers are the values; nothing to parse.
+		return { values: raw.nums, invalid: 0, invalidSamples: [] };
+	}
+	if (settings.type === 'number' || settings.type === 'date' || settings.type === 'boolean') {
+		const parse = numericParser(settings, yearLike);
+		const out = new Float64Array(n);
+		if (raw instanceof DictRaw) {
+			// Parse each distinct value once.
+			const dictVals = new Float64Array(raw.dict.length);
+			const counts = new Uint32Array(raw.dict.length);
+			for (let i = 0; i < n; i++) counts[raw.codes[i]]++;
+			raw.dict.forEach((s, c) => {
+				if (isMissing(s)) dictVals[c] = NaN;
+				else {
+					const x = parse(s);
+					dictVals[c] = x === null ? NaN : x;
+					if (x === null && counts[c]) bad(s, counts[c]);
+				}
+			});
+			for (let i = 0; i < n; i++) out[i] = dictVals[raw.codes[i]];
+			return { values: out, invalid, invalidSamples };
+		}
+		for (let i = 0; i < n; i++) {
+			const v = raw.get(i);
+			if (isMissing(v)) {
+				out[i] = NaN;
+				continue;
+			}
+			const x = parse(v);
+			if (x === null) {
+				out[i] = NaN;
+				bad(v);
+			} else out[i] = x;
+		}
+		return { values: out, invalid, invalidSamples };
+	}
+
+	if (settings.type === 'category') {
+		// Labels as dictionary codes: a few bytes per row instead of a string reference.
+		const codes = new Int32Array(n);
+		const dict: string[] = [];
+		const index = new Map<string, number>();
+		const codeOf = (s: string): number => {
+			if (isMissing(s)) return -1;
+			const t = s.trim();
+			let c = index.get(t);
+			if (c === undefined) {
+				c = dict.length;
+				index.set(t, c);
+				dict.push(t);
+			}
+			return c;
+		};
+		if (raw instanceof DictRaw) {
+			const map = raw.dict.map(codeOf);
+			for (let i = 0; i < n; i++) codes[i] = map[raw.codes[i]];
+		} else {
+			for (let i = 0; i < n; i++) codes[i] = codeOf(raw.get(i));
+		}
+		return { values: new DictValues(codes, dict), invalid: 0, invalidSamples: [] };
+	}
+
+	// text / id: read on demand from the raw text (no copy).
+	return { values: new LazyValues(raw, isMissing), invalid: 0, invalidSamples: [] };
+}
+
+/** Turn row-major cells into compact columns. Rows are released as they are consumed. */
+function columnsFromRows(rows: string[][], width: number): RawColumn[] {
+	const builders = Array.from({ length: width }, () => new RawColumnBuilder());
+	for (let r = 0; r < rows.length; r++) {
+		const row = rows[r];
+		for (let c = 0; c < width; c++) builders[c].push(row[c] ?? '');
+	}
+	return builders.map((b) => b.build());
+}
+
+export function buildTable(rawTable: RawTable, hints: ProfileHints, onColumn?: (fraction: number) => void): Table {
 	const names = cleanHeaders(rawTable.headers);
-	const rowCount = rawTable.rows.length;
+	const rawColumns = rawTable.columns ?? columnsFromRows(rawTable.rows ?? [], names.length);
+	const rowCount = rawColumns[0]?.length ?? 0;
 	const columns: Column[] = names.map((name, ci) => {
-		const raw: string[] = new Array(rowCount);
-		for (let r = 0; r < rowCount; r++) raw[r] = rawTable.rows[r][ci] ?? '';
+		onColumn?.(ci / names.length);
+		const raw = rawColumns[ci];
 		const profile = profileColumn(name, raw, hints);
 		const settings = defaultSettings(profile);
 		const m = materialize(raw, settings, profile.yearLike);

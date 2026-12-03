@@ -10,7 +10,7 @@ import { loadTable } from '@/lib/table/load';
 import { loadFixture } from '@/lib/testing/fixtures';
 import { chartDataTable, chartSummary, toCsv } from './chartData';
 import { fileSlug } from './export';
-import { sampleTable } from './sampleTable';
+import { sampleTable } from '@/lib/table/sample';
 
 describe('sampleTable', () => {
 	it('keeps small tables as they are', () => {
@@ -26,8 +26,8 @@ describe('sampleTable', () => {
 			expect(c.raw.length).toBe(30);
 			expect(c.values.length).toBe(30);
 		}
-		expect(table.columns[0].raw[0]).toBe(t.columns[0].raw[0]);
-		expect(table.columns[0].raw[29]).toBe(t.columns[0].raw[174]);
+		expect(table.columns[0].raw.get(0)).toBe(t.columns[0].raw.get(0));
+		expect(table.columns[0].raw.get(29)).toBe(t.columns[0].raw.get(174));
 		// every suggestion still renders from the sample
 		for (const s of suggestCharts(table)) expect(prepareChart(table, s.spec).ok).toBe(true);
 	});

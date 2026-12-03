@@ -10,7 +10,7 @@
 import Papa from 'papaparse';
 import { TableLoadError } from '@/lib/table/errors';
 import type { RawTable, TableWarning } from '@/lib/table/types';
-import { mode, shapeGrid } from './grid';
+import { GridBuilder, mode } from './grid';
 
 export interface CsvOptions {
 	fileName: string;
@@ -198,102 +198,299 @@ export function sniffDelimiter(text: string): string {
 	return best;
 }
 
-
 // ------------------------------------------------------------ text -> raw table
 
 export { firstRowIsData } from './grid';
 
-export function parseCsvText(text: string, opts: CsvOptions & { bytes?: number; encoding?: string }): RawTable {
-	let body = text;
+const EMPTY_ERROR = () =>
+	new TableLoadError('The file is empty', 'There is no data in this file.', 'Check that you picked the right file and that it was saved with its contents.', 'empty-file');
 
-	// Excel's "sep=;" hint line
-	let delimiter = opts.delimiter;
-	const sep = /^sep=(.)\r?\n/i.exec(body);
-	if (sep) {
-		delimiter = delimiter ?? sep[1];
-		body = body.slice(sep[0].length);
+/** Excel's "sep=;" hint line, and the delimiter to use. */
+function prelude(firstText: string, forced: string | undefined): { delimiter: string; skip: number } {
+	const sep = /^sep=(.)\r?\n/i.exec(firstText);
+	const skip = sep ? sep[0].length : 0;
+	const delimiter = forced ?? sep?.[1] ?? sniffDelimiter(firstText.slice(skip));
+	return { delimiter, skip };
+}
+
+/**
+ * Receives rows from Papa Parse (either reader) and feeds the grid stage.
+ * The very last row is held back: a final newline produces one empty row that is
+ * not a real blank line.
+ */
+class CsvSink {
+	readonly grid: GridBuilder;
+	private readonly quoteErrorRows: number[] = [];
+	private rows = 0;
+	private pending: string[] | null = null;
+
+	constructor(hasHeader: boolean | undefined) {
+		this.grid = new GridBuilder({ hasHeader, unit: 'line', container: 'file' });
 	}
-	if (body.trim().length === 0) {
-		throw new TableLoadError(
-			'The file is empty',
-			'There is no data in this file.',
-			'Check that you picked the right file and that it was saved with its contents.',
-			'empty-file',
-		);
+
+	row(data: string[], hasError: boolean) {
+		this.rows++;
+		if (hasError && this.quoteErrorRows.length < 5) this.quoteErrorRows.push(this.rows);
+		if (this.pending) this.grid.push(this.pending);
+		this.pending = data;
 	}
-	delimiter = delimiter ?? sniffDelimiter(body);
 
-	const rows: string[][] = [];
-	const quoteErrorRows: number[] = [];
-	const total = body.length;
-	let lastReport = 0;
-	Papa.parse<string[]>(body, {
-		delimiter,
-		skipEmptyLines: false,
-		step: (result) => {
-			rows.push(result.data);
-			if (result.errors.length && quoteErrorRows.length < 5) quoteErrorRows.push(rows.length);
-			if (opts.onProgress && rows.length - lastReport >= 20000) {
-				lastReport = rows.length;
-				opts.onProgress(Math.min(0.99, result.meta.cursor / total));
-			}
-		},
-	});
-
-	// The newline at the end of the last line yields one empty row; that is not a blank line.
-	if (rows.length && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === '') rows.pop();
-
-	const grid = shapeGrid(rows, { hasHeader: opts.hasHeader, unit: 'line', container: 'file' });
-	const warnings: TableWarning[] = grid.warnings;
-
-	if (quoteErrorRows.length) {
-		warnings.push({
-			code: 'quotes',
-			message: `Some quotation marks are not closed properly (near row ${quoteErrorRows.join(', ')}). Values around there may have been merged; check those rows.`,
-		});
-	}
-	if (grid.headers.length === 1 && body.length > 0) {
-		const line = body.split(/\r?\n/, 1)[0];
-		if (/[,;\t|]/.test(line)) {
+	finish(meta: { fileName: string; firstLine: string; delimiter: string; bytes: number; encoding: string }): RawTable {
+		const last = this.pending;
+		if (last && !(last.length === 1 && last[0] === '')) this.grid.push(last);
+		this.pending = null;
+		const grid = this.grid.finish();
+		const warnings: TableWarning[] = grid.warnings;
+		if (this.quoteErrorRows.length) {
+			warnings.push({
+				code: 'quotes',
+				message: `Some quotation marks are not closed properly (near row ${this.quoteErrorRows.join(', ')}). Values around there may have been merged; check those rows.`,
+			});
+		}
+		if (grid.headers.length === 1 && /[,;\t|]/.test(meta.firstLine)) {
 			warnings.push({
 				code: 'single-column',
 				message: 'Only one column was found. If your data has several columns, choose the correct delimiter under file settings.',
 			});
 		}
+		return {
+			headers: grid.headers,
+			columns: grid.columns,
+			warnings,
+			source: {
+				fileName: meta.fileName,
+				format: 'csv',
+				formatLabel: meta.delimiter === '\t' ? 'Tab-separated text' : 'CSV',
+				bytes: meta.bytes,
+				encoding: meta.encoding,
+				delimiter: meta.delimiter,
+				hasHeader: grid.hasHeader,
+				headerLine: grid.skippedLeading + 1,
+				skippedLeadingLines: grid.skippedLeading,
+			},
+		};
 	}
-
-	opts.onProgress?.(1);
-	return {
-		headers: grid.headers,
-		rows: grid.rows,
-		warnings,
-		source: {
-			fileName: opts.fileName,
-			format: 'csv',
-			formatLabel: delimiter === '\t' ? 'Tab-separated text' : 'CSV',
-			bytes: opts.bytes ?? body.length,
-			encoding: opts.encoding ?? 'UTF-8',
-			delimiter,
-			hasHeader: grid.hasHeader,
-			headerLine: grid.skippedLeading + 1,
-			skippedLeadingLines: grid.skippedLeading,
-		},
-	};
 }
 
-/** Decode and parse delimited text. Callers have already ruled out binary formats. */
+/** In-memory text (tests, samples, small files). */
+export function parseCsvText(text: string, opts: CsvOptions & { bytes?: number; encoding?: string }): RawTable {
+	const { delimiter, skip } = prelude(text, opts.delimiter);
+	const body = skip ? text.slice(skip) : text;
+	if (body.trim().length === 0) throw EMPTY_ERROR();
+	const sink = new CsvSink(opts.hasHeader);
+	const total = body.length;
+	let seen = 0;
+	Papa.parse<string[]>(body, {
+		delimiter,
+		skipEmptyLines: false,
+		step: (result) => {
+			sink.row(result.data, result.errors.length > 0);
+			if (opts.onProgress && ++seen % 20000 === 0) opts.onProgress(Math.min(0.99, result.meta.cursor / total));
+		},
+	});
+	const raw = sink.finish({ fileName: opts.fileName, firstLine: body.split(/\r?\n/, 1)[0], delimiter, bytes: opts.bytes ?? body.length, encoding: opts.encoding ?? 'UTF-8' });
+	opts.onProgress?.(1);
+	return raw;
+}
+
+/** Decode and parse delimited text held in memory. Callers have already ruled out binary formats. */
 export function parseCsvBytes(bytes: Uint8Array, opts: CsvOptions): RawTable {
 	if (bytes.length === 0) {
-		throw new TableLoadError(
-			'The file is empty',
-			'The file has 0 bytes.',
-			'Check that you picked the right file and that it was saved with its contents.',
-			'empty-file',
-		);
+		throw new TableLoadError('The file is empty', 'The file has 0 bytes.', 'Check that you picked the right file and that it was saved with its contents.', 'empty-file');
 	}
 	checkNotBinary(bytes, opts.fileName);
 	const { text, encoding, warnings } = decodeBytes(bytes);
 	const raw = parseCsvText(text, { ...opts, bytes: bytes.length, encoding });
 	raw.warnings.unshift(...warnings);
+	return raw;
+}
+
+// ------------------------------------------------------------ streaming reader
+
+/** Bytes that can be read in chunks: a File in the browser, or bytes in memory. */
+export interface ByteSource {
+	readonly size: number;
+	chunks(): AsyncIterable<Uint8Array>;
+}
+
+export const CHUNK_BYTES = 4 * 1024 * 1024;
+
+export function bytesSource(bytes: Uint8Array, chunkSize = CHUNK_BYTES): ByteSource {
+	return {
+		size: bytes.length,
+		async *chunks() {
+			for (let i = 0; i < bytes.length; i += chunkSize) yield bytes.subarray(i, Math.min(bytes.length, i + chunkSize));
+		},
+	};
+}
+
+/** Reads a File/Blob from disk a slice at a time: the whole file is never in memory. */
+export function blobSource(blob: Blob, chunkSize = CHUNK_BYTES): ByteSource {
+	return {
+		size: blob.size,
+		async *chunks() {
+			for (let i = 0; i < blob.size; i += chunkSize) yield new Uint8Array(await blob.slice(i, Math.min(blob.size, i + chunkSize)).arrayBuffer());
+		},
+	};
+}
+
+export interface StreamDecoder {
+	encoding: string;
+	warnings: TableWarning[];
+	decode(chunk: Uint8Array, more: boolean): string;
+	/** Characters that could not be decoded (U+FFFD substitutions). */
+	replaced(): number;
+}
+
+/** Incremental decoder chosen from the first bytes of a file (BOM, UTF-16, UTF-8 or Windows-1252). */
+export function streamDecoder(head: Uint8Array): StreamDecoder {
+	const warnings: TableWarning[] = [];
+	let enc: string;
+	if (startsWith(head, [0xef, 0xbb, 0xbf])) enc = 'utf-8';
+	else if (startsWith(head, [0xff, 0xfe])) enc = 'utf-16le';
+	else if (startsWith(head, [0xfe, 0xff])) enc = 'utf-16be';
+	else enc = looksUtf16(head) ?? 'utf-8';
+	if (enc === 'utf-8') {
+		try {
+			// stream: true tolerates a multi-byte character cut at the end of the sample
+			new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true });
+		} catch {
+			enc = 'windows-1252';
+			warnings.push({
+				code: 'encoding-fallback',
+				message:
+					'The file is not saved as UTF-8, so it was read as Windows-1252 (Western European). If accented letters or symbols look wrong, re-save the file as "CSV UTF-8" and upload it again.',
+			});
+		}
+	} else {
+		warnings.push({ code: 'encoding-utf16', message: `The file is saved as ${enc.toUpperCase()} (common for Excel "Unicode text" exports); it was converted automatically.` });
+	}
+	if (enc === 'windows-1252') {
+		return { encoding: 'Windows-1252', warnings, decode: (c) => decodeCp1252(c), replaced: () => 0 };
+	}
+	const td = new TextDecoder(enc);
+	let replaced = 0;
+	let first = true;
+	return {
+		encoding: enc.toUpperCase(),
+		warnings,
+		decode(chunk, more) {
+			let s = td.decode(chunk, { stream: more });
+			if (first) {
+				s = stripBom(s);
+				first = false;
+			}
+			if (enc === 'utf-8') for (let i = s.indexOf('�'); i !== -1; i = s.indexOf('�', i + 1)) replaced++;
+			return s;
+		},
+		replaced: () => replaced,
+	};
+}
+
+/** The minimal Node-style readable stream that Papa Parse's stream reader expects. */
+function papaStream() {
+	const listeners: Record<string, ((arg?: unknown) => void)[]> = { data: [], end: [], error: [] };
+	const stream = {
+		readable: true,
+		read() {},
+		pause() {},
+		resume() {},
+		on(ev: string, fn: (arg?: unknown) => void) {
+			(listeners[ev] ??= []).push(fn);
+			return stream;
+		},
+		removeListener(ev: string, fn: (arg?: unknown) => void) {
+			listeners[ev] = (listeners[ev] ?? []).filter((f) => f !== fn);
+			return stream;
+		},
+	};
+	const emit = (ev: string, arg?: unknown) => [...(listeners[ev] ?? [])].forEach((f) => f(arg));
+	return { stream, push: (s: string) => emit('data', s), end: () => emit('end'), fail: (e: unknown) => emit('error', e) };
+}
+
+/**
+ * Streaming reader: reads the source a chunk at a time, decodes incrementally and
+ * feeds Papa Parse's stream interface. Memory use is the compact columns plus one
+ * chunk, regardless of file size; progress is reported per chunk.
+ */
+export async function parseCsvStream(src: ByteSource, opts: CsvOptions): Promise<RawTable> {
+	if (src.size === 0) {
+		throw new TableLoadError('The file is empty', 'The file has 0 bytes.', 'Check that you picked the right file and that it was saved with its contents.', 'empty-file');
+	}
+	const it = src.chunks()[Symbol.asyncIterator]();
+	// Enough of the start of the file to detect the encoding and the delimiter.
+	const headParts: Uint8Array[] = [];
+	let headLen = 0;
+	let done = false;
+	while (headLen < 65536) {
+		const r = await it.next();
+		if (r.done) {
+			done = true;
+			break;
+		}
+		headParts.push(r.value);
+		headLen += r.value.length;
+	}
+	const head = new Uint8Array(headLen);
+	let o = 0;
+	for (const p of headParts) {
+		head.set(p, o);
+		o += p.length;
+	}
+	checkNotBinary(head, opts.fileName);
+	const dec = streamDecoder(head);
+	let text = dec.decode(head, !done);
+	if (text.includes('\u0000')) {
+		throw new TableLoadError(
+			'This does not look like a text data file',
+			'The file contains binary data, so it cannot be read as CSV.',
+			'Make sure you picked the right file. If it came from a spreadsheet program, save it as CSV first.',
+			'binary-unknown',
+		);
+	}
+	const { delimiter, skip } = prelude(text, opts.delimiter);
+	if (skip) text = text.slice(skip);
+	const firstLine = text.split(/\r?\n/, 1)[0];
+
+	const sink = new CsvSink(opts.hasHeader);
+	const { stream, push, end } = papaStream();
+	let sawContent = false;
+	const finished = new Promise<void>((resolve, reject) => {
+		Papa.parse(stream as unknown as Papa.LocalFile, {
+			delimiter,
+			skipEmptyLines: false,
+			step: (result: Papa.ParseStepResult<string[]>) => sink.row(result.data, result.errors.length > 0),
+			complete: () => resolve(),
+			error: (e: Error) => reject(e),
+		});
+	});
+	const feed = (s: string) => {
+		if (!sawContent && s.trim().length) sawContent = true;
+		if (s) push(s);
+	};
+	let read = headLen;
+	feed(text);
+	opts.onProgress?.(Math.min(0.99, read / src.size));
+	while (!done) {
+		const r = await it.next();
+		if (r.done) break;
+		read += r.value.length;
+		feed(dec.decode(r.value, true));
+		opts.onProgress?.(Math.min(0.99, read / src.size));
+	}
+	if (!done) feed(dec.decode(new Uint8Array(0), false));
+	end();
+	await finished;
+	if (!sawContent) throw EMPTY_ERROR();
+
+	const raw = sink.finish({ fileName: opts.fileName, firstLine, delimiter, bytes: src.size, encoding: dec.encoding });
+	raw.warnings.unshift(...dec.warnings);
+	if (dec.replaced() > 0) {
+		raw.warnings.push({
+			code: 'encoding-replaced',
+			message: `${dec.replaced().toLocaleString('en-US')} character${dec.replaced() === 1 ? '' : 's'} could not be read as UTF-8 and ${dec.replaced() === 1 ? 'was' : 'were'} replaced with "�". If text looks wrong, re-save the file as "CSV UTF-8".`,
+		});
+	}
+	opts.onProgress?.(1);
 	return raw;
 }

@@ -42,6 +42,9 @@ export function isMissing(s: string | undefined | null): boolean {
 	if (s == null) return true;
 	if (s.length === 0) return true;
 	if (s.length > 20) return false;
+	// Fast exit: no missing token starts with a digit (the common case in large numeric columns).
+	const c0 = s.charCodeAt(0);
+	if (c0 >= 48 && c0 <= 57) return false;
 	return MISSING_TOKENS.has(s.trim().toLowerCase());
 }
 
@@ -164,7 +167,15 @@ export function parseCore(core: string, decimal: DecimalSeparator): number | nul
 	return Number.isFinite(n) ? n : null;
 }
 
+// Plain numbers ("42", "-3.5", "0.125") skip the full messy-format path; results are identical.
+const PLAIN_DOT = /^-?\d+(?:\.\d+)?$/;
+const PLAIN_COMMA = /^-?\d+(?:,\d+)?$/;
+
 export function parseNumber(input: string, decimal: DecimalSeparator = '.'): number | null {
+	if (decimal === '.' ? PLAIN_DOT.test(input) : PLAIN_COMMA.test(input) && !/^-?\d{1,3},\d{3}$/.test(input)) {
+		const n = Number(decimal === '.' ? input : input.replace(',', '.'));
+		if (Number.isFinite(n)) return n;
+	}
 	const parts = splitNumber(input);
 	if (!parts) return null;
 	const n = parseCore(parts.core, decimal);
@@ -288,8 +299,72 @@ export interface DateParseOptions {
 	allowYearOnly?: boolean;
 }
 
+const d2 = (s: string, i: number) => {
+	const a = s.charCodeAt(i) - 48;
+	const b = s.charCodeAt(i + 1) - 48;
+	return a >= 0 && a <= 9 && b >= 0 && b <= 9 ? a * 10 + b : -1;
+};
+
+/**
+ * Fast path for ISO 8601 dates/times, the dominant format in large exports.
+ * Returns undefined when the string is not plain ISO, so the caller falls back
+ * to the general parser (results are identical where both apply).
+ */
+function parseIsoFast(s: string): number | null | undefined {
+	const n = s.length;
+	if (n < 10 || s.charCodeAt(4) !== 45 || s.charCodeAt(7) !== 45) return undefined; // "-"
+	const y = d2(s, 0) * 100 + d2(s, 2);
+	const mo = d2(s, 5);
+	const d = d2(s, 8);
+	if (d2(s, 0) < 0 || d2(s, 2) < 0 || mo < 0 || d < 0) return undefined;
+	if (n === 10) return build(y, mo, d, null, 0);
+	const sep = s.charCodeAt(10);
+	if ((sep !== 84 && sep !== 32) || n < 16 || s.charCodeAt(13) !== 58) return undefined; // "T" or " ", ":"
+	const h = d2(s, 11);
+	const mi = d2(s, 14);
+	if (h < 0 || mi < 0) return undefined;
+	let i = 16;
+	let sec = 0;
+	let ms = 0;
+	if (s.charCodeAt(i) === 58) {
+		sec = d2(s, i + 1);
+		if (sec < 0) return undefined;
+		i += 3;
+		if (s.charCodeAt(i) === 46) {
+			let j = i + 1;
+			let frac = '';
+			while (j < n && s.charCodeAt(j) >= 48 && s.charCodeAt(j) <= 57) frac += s[j++];
+			if (!frac || frac.length > 9) return undefined;
+			ms = Math.round(Number(`0.${frac}`) * 1000);
+			i = j;
+		}
+	}
+	let offsetMin = 0;
+	if (i < n) {
+		const rest = s.slice(i);
+		if (rest === 'Z') offsetMin = 0;
+		else {
+			const m = /^([+-])(\d{2}):?(\d{2})$/.exec(rest);
+			if (!m) return undefined;
+			offsetMin = (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]));
+		}
+	}
+	if (y < 1000 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 60) return null;
+	const t = Date.UTC(y, mo - 1, d, h, mi, sec, ms);
+	const dt = new Date(t);
+	if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+	return t - offsetMin * 60000;
+}
+
 /** Parse a date/time string to epoch milliseconds (UTC wall-clock). */
 export function parseDate(input: string, opts: DateParseOptions): number | null {
+	const fast = parseIsoFast(input);
+	if (fast !== undefined) return fast;
+	return parseDateGeneral(input, opts);
+}
+
+/** The general (regex) date parser, without the ISO fast path. Exported for equivalence tests. */
+export function parseDateGeneral(input: string, opts: DateParseOptions): number | null {
 	let s = input.trim();
 	if (s.length < 4 || s.length > 64) return null;
 	s = s.replace(RE_WEEKDAY, '');

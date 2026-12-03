@@ -17,23 +17,30 @@ export const COLUMN_TYPE_LABELS: Record<ColumnType, string> = {
 	id: 'ID / code',
 };
 
+import type { RawColumn, StringValues } from './store';
+
 /** Day/month order for numeric dates such as 03/04/2023. */
 export type DateOrder = 'dmy' | 'mdy' | 'ymd';
 
 /** How numbers are written: which character is the decimal separator. */
 export type DecimalSeparator = '.' | ',';
 
-/** Output of a format parser, before any type inference. */
+/**
+ * Output of a format parser, before any type inference. Small/array-based parsers
+ * give `rows`; streaming parsers give compact `columns` directly (never both).
+ */
 export interface RawTable {
 	/** Header names exactly as they appeared (may be empty or duplicated). */
 	headers: string[];
 	/** Cell strings, row-major. Every row has headers.length cells. */
-	rows: string[][];
+	rows?: string[][];
+	/** Column-major compact storage, one per header. */
+	columns?: RawColumn[];
 	warnings: TableWarning[];
 	source: SourceInfo;
 }
 
-export type SourceFormat = 'csv' | 'excel' | 'json';
+export type SourceFormat = 'csv' | 'excel' | 'json' | 'parquet';
 
 export interface SheetInfo {
 	name: string;
@@ -108,7 +115,8 @@ export interface Column {
 	/** Display name: trimmed, filled if empty, de-duplicated. */
 	name: string;
 	originalName: string;
-	raw: string[];
+	/** Original cell text, kept (compactly) so the column can be re-typed at any time. */
+	raw: RawColumn;
 	profile: ColumnProfile;
 	settings: ColumnSettings;
 	/** True when the user changed the type or format away from the inferred one. */
@@ -116,9 +124,9 @@ export interface Column {
 	/**
 	 * Parsed values for the effective type.
 	 * number/date/boolean: Float64Array (date = epoch ms UTC, boolean = 1/0), NaN = missing/invalid.
-	 * category/text/id: string or null (missing).
+	 * category/text/id: StringValues (get(i) gives the label or null when missing).
 	 */
-	values: Float64Array | (string | null)[];
+	values: Float64Array | StringValues;
 	/** Non-missing raw cells that could not be read as the effective type. */
 	invalid: number;
 	invalidSamples: string[];
@@ -130,6 +138,33 @@ export interface Table {
 	columns: Column[];
 	warnings: TableWarning[];
 	source: SourceInfo;
+}
+
+/**
+ * What the page holds about a column. The data itself stays in the worker; the
+ * page gets the profile, settings and the first rows for previews.
+ */
+export type ColumnMeta = Omit<Column, 'raw' | 'values'> & {
+	/** First rows of original text, for the Rows preview. */
+	preview: string[];
+	/** Smallest and largest parsed value (number/date columns), for suggestions. */
+	min?: number;
+	max?: number;
+};
+
+export interface TableMeta {
+	name: string;
+	rowCount: number;
+	columns: ColumnMeta[];
+	warnings: TableWarning[];
+	source: SourceInfo;
+}
+
+/** The parts of a column that chart specs and suggestions need (both Column and ColumnMeta have them). */
+export type ColumnShape = Pick<Column, 'key' | 'name' | 'profile' | 'settings' | 'invalid'> & { min?: number };
+export interface TableShape {
+	rowCount: number;
+	columns: ColumnShape[];
 }
 
 export function isNumericValues(values: Column['values']): values is Float64Array {

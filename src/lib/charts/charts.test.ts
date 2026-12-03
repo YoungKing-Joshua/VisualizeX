@@ -36,6 +36,14 @@ describe('histogramBins', () => {
 		expect(bins[0].x0).toBeLessThanOrEqual(0);
 		expect(bins[bins.length - 1].x1).toBeGreaterThanOrEqual(128.7);
 	});
+	it('automatic bin count grows with data (Freedman-Diaconis), not shrinks', () => {
+		// 10,000 values spread evenly over 0-100: FD gives ~22 bins (the Phase 1 formula gave the 5-bin minimum).
+		const vals = Array.from({ length: 10000 }, (_, i) => (i * 100) / 9999);
+		const bins = histogramBins(vals, null);
+		expect(bins.length).toBeGreaterThanOrEqual(15);
+		expect(bins.length).toBeLessThanOrEqual(60);
+		expect(bins.reduce((a, b) => a + b.count, 0)).toBe(10000);
+	});
 	it('handles a constant column', () => {
 		expect(histogramBins([5, 5, 5], null)).toEqual([{ x0: 4.5, x1: 5.5, count: 3 }]);
 	});
